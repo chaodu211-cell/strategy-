@@ -15,7 +15,14 @@
       draft=C.validate({...saved,start:initial.start,end:initial.end});migratedMomentum=C.usesMomentum(draft)&&!saved.momentum?.longBond;migratedBearGate=Object.hasOwn(saved,'bear200Enabled');migratedCreditStack=saved.rules?.find(r=>r.id==='ccc_top')?.stackWithCredit===undefined;migratedYellow=!saved.rules?.find(r=>r.id==='yellow')?.unlock;migratedTools=Object.hasOwn(saved,'toolMode');migratedBlueComparison=saved.rules?.find(r=>r.id==='blue')?.onlyIfNotLower===undefined;migratedBlueUnlock=saved.rules?.find(r=>r.id==='yellow')?.unlock?.blueEnabled===undefined;}}catch{}
     const triangle=C.RULES.find(r=>r.id==='triangle');
     const displayRules=C.RULES.filter(r=>r!==triangle).flatMap(r=>r.id==='blue'?[r,triangle]:[r]);
-    $('#custom-rule-rows').innerHTML=displayRules.map(r=>`<tr data-custom-rule="${r.id}"><th scope="row"${r===triangle?' title="VIX 倒挂解除。以常态底层为标的，首次生效时一次性建立 n 倍敞口的抄底仓位，熊市闸门跳过该仓位。"':''}><span class="custom-rule-group">${r.group}</span>${esc(r.label)}</th><td><label class="sr-only" for="rule-${r.id}-action">${r.label}操作</label><select id="rule-${r.id}-action" data-rule-field="action">${Object.keys(C.ACTIONS).filter(key=>key!=='blue_ladder'||r.id==='blue').map(key=>`<option value="${key}">${esc(C.actionLabel(r.id,key))}</option>`).join('')}</select></td><td><label class="sr-only" for="rule-${r.id}-value">${r.label}敞口或乘数</label><div class="custom-number"><input id="rule-${r.id}-value" data-rule-field="value" type="number" min="0" max="3" step="0.05" required><span data-rule-unit></span></div></td><td>${r.conditional?'<span class="custom-state-duration">条件解锁</span>':r.state?'<span class="custom-state-duration">条件保持时</span>':`<label class="sr-only" for="rule-${r.id}-days">${r.label}持续交易日</label><input id="rule-${r.id}-days" data-rule-field="days" type="number" min="1" max="252" step="1" required>`}</td><td><label class="sr-only" for="rule-${r.id}-priority">${r.label}优先级</label><input id="rule-${r.id}-priority" data-rule-field="priority" type="number" min="1" max="99" step="1" required></td></tr>${r.id==='ccc_top'?'<tr class="ccc-stack-options" id="ccc-stack-options"><td colspan="5"><label class="ccc-stack-toggle"><input id="ccc-top-stack" type="checkbox">见顶预警与信用压力或高于200日线累乘（默认）</label><p id="ccc-stack-preview"></p><p>仅当双方操作均为“常态敞口 × 乘数”且同时生效时累乘；信用压力与高于200日线先按优先级选一条，同级选表中靠前者，不进行三项累乘。组合以两条中较高的优先级与其他规则比较，仍可能被红点、黄点或蓝点等更高优先级规则覆盖。关闭后恢复单条优先级规则。</p></td></tr>':''}${r.id==='yellow'?'<tr class="yellow-unlock-options" id="yellow-unlock-options"><td colspan="5"><div class="yellow-unlock-settings"><div><label class="yellow-toggle"><input id="yellow-tdc-enabled" type="checkbox">TDC 回落时解除</label><label for="yellow-tdc-threshold">TDC 严格低于<input id="yellow-tdc-threshold" type="number" min="0" max="100" step="0.1" required></label></div><div><label class="yellow-toggle"><input id="yellow-price-enabled" type="checkbox">QQQ 价格修复时解除</label><label for="yellow-repair-pct">距52周高点不超过<span class="custom-number"><input id="yellow-repair-pct" type="number" min="0" max="100" step="0.1" required><span>%</span></span></label></div><div class="yellow-blue-option"><label class="yellow-toggle"><input id="yellow-blue-enabled" type="checkbox">实心蓝点永久解锁（默认）</label><p>实心蓝点出现即解除本次黄点锁定；蓝点窗口结束也不重新锁仓，直到新黄点再次触发。</p></div></div><p class="yellow-unlock-note">任一已启用条件满足即解除，至少启用一项。黄点当日先锁定，从下一信号日起检查；不按持续天数结束。价格修复使用QQQ复权收盘价与最近252个交易日最高收盘价比较，至少60个有效交易日。缺失读数不视为达标。</p><p class="yellow-unlock-note">解除后按其他有效规则或常态配置，次一交易日收盘成交。勾选蓝点永久解锁后，解锁先于持仓规则与敞口比较，与蓝点操作是否启用、是否成交无关；空心蓝点不计。黄蓝同日先锁定；解除后，只有新黄点才会再次锁定。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-comparison-options" id="blue-comparison-options"><td colspan="5"><label class="blue-comparison-toggle"><input id="blue-only-if-not-lower" type="checkbox">仅当抄底敞口不小于当日常态/锁仓敞口时执行（默认）</label><p>先排除实心蓝点，按当天其余有效规则计算常态/锁仓目标，再与抄底目标比较；相等也满足。未达标则沿用当天配置，达标后仍按优先级执行。比较带方向的目标底层敞口（空头为负），不是ETF资金权重或漂移后的实际持仓。黄点是否永久解除取决于“实心蓝点永久解锁”开关，与是否实际采用抄底配置分开判断。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-ladder-options" id="blue-ladder-options" hidden><td colspan="5"><div class="blue-ladder-settings"><label for="rule-blue-asset" class="blue-asset-label">分批买入标的<select id="rule-blue-asset"><option value="inherit">跟随常态（原设置）</option><option value="momentum">动量 · QQQ / SOXX</option><option value="QQQ">QQQ · 纳指100</option><option value="SOXX">SOXX · 半导体</option></select></label><label for="rule-blue-steps">分批数 n<input id="rule-blue-steps" type="number" min="1" max="252" step="1" required></label><div><strong id="blue-ladder-asset-title">分批买入独立标的 · 滚动40个交易日</strong><p id="blue-ladder-preview"></p><p>每个实心蓝点日增加一份 x/n，最多 x 倍；包含信号日，空心蓝点不计入。旧蓝点移出窗口后目标可能回落，窗口结束后回到其他有效规则或常态。仍按优先级、可交易工具及再平衡带执行；蓝点 x 不设人为上限，超过所用ETF倍数时融资持有；融资年利率固定5%。</p></div></div></td></tr>':''}`).join('');
+    function durationCell(r){
+      if(r.conditional)return '<span class="custom-state-duration">条件解锁</span>';
+      if(r.state)return '<span class="custom-state-duration">条件保持时</span>';
+      const days=`<label class="${r===triangle?'custom-window-label':'sr-only'}" for="rule-${r.id}-days" data-days-label>${r.label}持续交易日</label><input id="rule-${r.id}-days" data-rule-field="days" type="number" min="1" max="252" step="1" required>`;
+      if(!r.canExitOnWarning)return days;
+      return `<div class="custom-duration"><label class="sr-only" for="rule-${r.id}-duration">${r.label}退出方式</label><select id="rule-${r.id}-duration" data-rule-field="duration" aria-describedby="warning-exit-help"><option value="fixed">固定交易日</option><option value="warning">${esc(C.WARNING_EXIT_LABEL)}</option></select><div data-days-group>${days}</div></div>`;
+    }
+    $('#custom-rule-rows').innerHTML=displayRules.map(r=>`<tr data-custom-rule="${r.id}"><th scope="row"${r===triangle?' title="VIX 倒挂解除。以常态底层为标的，首次生效时一次性建立 n 倍敞口的抄底仓位，熊市闸门跳过该仓位。"':''}><span class="custom-rule-group">${r.group}</span>${esc(r.label)}</th><td><label class="sr-only" for="rule-${r.id}-action">${r.label}操作</label><select id="rule-${r.id}-action" data-rule-field="action">${Object.keys(C.ACTIONS).filter(key=>key!=='blue_ladder'||r.id==='blue').map(key=>`<option value="${key}">${esc(C.actionLabel(r.id,key))}</option>`).join('')}</select></td><td><label class="sr-only" for="rule-${r.id}-value">${r.label}敞口或乘数</label><div class="custom-number"><input id="rule-${r.id}-value" data-rule-field="value" type="number" min="0" max="3" step="0.05" required><span data-rule-unit></span></div></td><td>${durationCell(r)}</td><td><label class="sr-only" for="rule-${r.id}-priority">${r.label}优先级</label><input id="rule-${r.id}-priority" data-rule-field="priority" type="number" min="1" max="99" step="1" required></td></tr>${r.id==='ccc_top'?'<tr class="ccc-stack-options" id="ccc-stack-options"><td colspan="5"><label class="ccc-stack-toggle"><input id="ccc-top-stack" type="checkbox">见顶预警与信用压力或高于200日线累乘（默认）</label><p id="ccc-stack-preview"></p><p>仅当双方操作均为“常态敞口 × 乘数”且同时生效时累乘；信用压力与高于200日线先按优先级选一条，同级选表中靠前者，不进行三项累乘。组合以两条中较高的优先级与其他规则比较，仍可能被红点、黄点或蓝点等更高优先级规则覆盖。关闭后恢复单条优先级规则。</p></td></tr>':''}${r.id==='yellow'?'<tr class="yellow-unlock-options" id="yellow-unlock-options"><td colspan="5"><div class="yellow-unlock-settings"><div><label class="yellow-toggle"><input id="yellow-tdc-enabled" type="checkbox">TDC 回落时解除</label><label for="yellow-tdc-threshold">TDC 严格低于<input id="yellow-tdc-threshold" type="number" min="0" max="100" step="0.1" required></label></div><div><label class="yellow-toggle"><input id="yellow-price-enabled" type="checkbox">QQQ 价格修复时解除</label><label for="yellow-repair-pct">距52周高点不超过<span class="custom-number"><input id="yellow-repair-pct" type="number" min="0" max="100" step="0.1" required><span>%</span></span></label></div><div class="yellow-blue-option"><label class="yellow-toggle"><input id="yellow-blue-enabled" type="checkbox">实心蓝点永久解锁（默认）</label><p>实心蓝点出现即解除本次黄点锁定；蓝点窗口结束也不重新锁仓，直到新黄点再次触发。</p></div></div><p class="yellow-unlock-note">任一已启用条件满足即解除，至少启用一项。黄点当日先锁定，从下一信号日起检查；不按持续天数结束。价格修复使用QQQ复权收盘价与最近252个交易日最高收盘价比较，至少60个有效交易日。缺失读数不视为达标。</p><p class="yellow-unlock-note">解除后按其他有效规则或常态配置，次一交易日收盘成交。勾选蓝点永久解锁后，解锁先于持仓规则与敞口比较，与蓝点操作是否启用、是否成交无关；空心蓝点不计。黄蓝同日先锁定；解除后，只有新黄点才会再次锁定。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-comparison-options" id="blue-comparison-options"><td colspan="5"><label class="blue-comparison-toggle"><input id="blue-only-if-not-lower" type="checkbox">仅当抄底敞口不小于当日常态/锁仓敞口时执行（默认）</label><p>先排除实心蓝点，按当天其余有效规则计算常态/锁仓目标，再与抄底目标比较；相等也满足。未达标则沿用当天配置，达标后仍按优先级执行。比较带方向的目标底层敞口（空头为负），不是ETF资金权重或漂移后的实际持仓。黄点是否永久解除取决于“实心蓝点永久解锁”开关，与是否实际采用抄底配置分开判断。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-ladder-options" id="blue-ladder-options" hidden><td colspan="5"><div class="blue-ladder-settings"><label for="rule-blue-asset" class="blue-asset-label">分批买入标的<select id="rule-blue-asset"><option value="inherit">跟随常态（原设置）</option><option value="momentum">动量 · QQQ / SOXX</option><option value="QQQ">QQQ · 纳指100</option><option value="SOXX">SOXX · 半导体</option></select></label><label for="rule-blue-steps">分批数 n<input id="rule-blue-steps" type="number" min="1" max="252" step="1" required></label><div><strong id="blue-ladder-asset-title">分批买入独立标的 · 滚动40个交易日</strong><p id="blue-ladder-preview"></p><p id="blue-ladder-duration-note"></p><p>每个实心蓝点日增加一份 x/n，最多 x 倍。仍按优先级、可交易工具及再平衡带执行。融资年利率固定5%。</p></div></div></td></tr>':''}`).join('');
     function syncRows(){
       const monitorAsset=asset.value;
       $('#ccc-blue-limit-monitor').textContent=`当前监测：${monitorAsset==='momentum'?'动量选中的 QQQ / SOXX（每个信号日随常态选品结果变化）':monitorAsset}，由常态底层设置决定 · 10日年化实现波动率。`;
@@ -38,14 +45,30 @@
         amount.step=ladder?'any':'0.05';
         row.querySelector('[data-rule-unit]').textContent=disabled?'—':action==='scale'?'乘数':ladder?'x 倍':'倍';
         row.querySelector('[data-rule-field="priority"]').disabled=action==='ignore';
-        const days=row.querySelector('[data-rule-field="days"]');if(days){if(ladder)days.value=40;days.disabled=action==='ignore'||ladder;}
+        const days=row.querySelector('[data-rule-field="days"]'),duration=row.querySelector('[data-rule-field="duration"]');
+        const exitOnWarning=duration?.value==='warning';
+        if(duration)duration.disabled=action==='ignore';
+        if(days){
+          if(ladder)days.value=40;
+          const hideDays=row.dataset.customRule==='blue'&&exitOnWarning;
+          const group=row.querySelector('[data-days-group]');
+          if(group)group.hidden=hideDays;
+          days.disabled=action==='ignore'||ladder||hideDays;
+          if(row.dataset.customRule==='triangle'){
+            const label=row.querySelector('[data-days-label]');
+            label.textContent=exitOnWarning?'入场窗口（交易日）':'vix反转持续交易日';
+            label.classList.toggle('sr-only',!exitOnWarning);
+          }
+        }
         if(row.dataset.customRule==='blue'){
           const compare=['blue_ladder','long','scale'].includes(action);$('#blue-comparison-options').hidden=!compare;$('#blue-only-if-not-lower').disabled=!compare;
           $('#blue-ladder-options').hidden=!ladder;$('#rule-blue-steps').disabled=!ladder;$('#rule-blue-asset').disabled=!ladder;
           row.querySelector('label[for="rule-blue-value"]').textContent=ladder?'实心蓝点目标上限 x（倍）':'实心蓝点敞口或乘数';
           const x=row.querySelector('[data-rule-field="value"]').value,n=$('#rule-blue-steps').value,mode=$('#rule-blue-asset').value,chosen=mode==='inherit'?form.elements.namedItem('asset').value:mode,asset=chosen==='momentum'?'动量选中的 QQQ / SOXX':chosen;
-          $('#blue-ladder-asset-title').textContent=`买入 ${asset}${mode==='inherit'?'（跟随常态）':'（蓝点独立设置）'}· 滚动40个交易日`;
-          $('#blue-ladder-preview').textContent=`目标 ${asset} 敞口 = ${x||'x'} × min(1, 最近40日实心蓝点天数 ÷ ${n||'n'}) 倍。`;}
+          $('#blue-ladder-asset-title').textContent=`买入 ${asset}${mode==='inherit'?'（跟随常态）':'（蓝点独立设置）'} · ${exitOnWarning?C.WARNING_EXIT_LABEL:'滚动40个交易日'}`;
+          $('#blue-ladder-preview').textContent=`目标 ${asset} 敞口 = ${x||'x'} × min(1, ${exitOnWarning?'上次预警后的':'最近40日的'}实心蓝点天数 ÷ ${n||'n'}) 倍。`;
+          $('#blue-ladder-duration-note').textContent=exitOnWarning?'从最近一次预警后累计实心蓝点。再次预警时退出，累计次数清零。':'旧蓝点移出窗口后目标可能回落。窗口结束后回到其他有效规则或常态。';
+        }
         if(row.dataset.customRule==='ccc_top'){
           $('#ccc-top-stack').disabled=action!=='scale';
           const val=id=>Number($('#rule-'+id+'-value').value),base=Number(form.elements.namedItem('baseExposure').value),top=val('ccc_top');
@@ -70,7 +93,14 @@
       $('#bear-gate-method').value=c.bearGateMethod??'ma200';
       $('#drawdown-gate-enabled').checked=c.drawdownGateEnabled===true;
       $('#ccc-stress-blue-limit-enabled').checked=c.cccStressBlueLimitEnabled===true;
-      for(const r of c.rules){const row=form.querySelector(`[data-custom-rule="${r.id}"]`);for(const key of ['action','value','days','priority']){const input=row.querySelector(`[data-rule-field="${key}"]`);if(input)input.value=r[key];}}
+      for(const r of c.rules){
+        const row=form.querySelector(`[data-custom-rule="${r.id}"]`);
+        for(const key of ['action','value','days','priority']){
+          const input=row.querySelector(`[data-rule-field="${key}"]`);if(input)input.value=r[key];
+        }
+        const duration=row.querySelector('[data-rule-field="duration"]');
+        if(duration)duration.value=r.exitOnWarning?'warning':'fixed';
+      }
       $('#ccc-top-stack').checked=c.rules.find(r=>r.id==='ccc_top').stackWithCredit!==false;
       $('#rule-blue-steps').value=c.rules.find(r=>r.id==='blue').steps??10;
       $('#rule-blue-asset').value=c.rules.find(r=>r.id==='blue').asset??'inherit';
@@ -82,7 +112,27 @@
     }
     function read(){
       const v=key=>form.elements.namedItem(key).value;
-      return{schemaVersion:1,name:v('name'),asset:v('asset'),momentum:{method:method.value},bearGateEnabled:$('#bear-gate-enabled').checked,bearGateMethod:$('#bear-gate-method').value,drawdownGateEnabled:$('#drawdown-gate-enabled').checked,cccStressBlueLimitEnabled:$('#ccc-stress-blue-limit-enabled').checked,baseExposure:Number(v('baseExposure')),band:Number(v('band'))/100,costMultiplier:Number(v('costMultiplier')),allowSynthetic:form.elements.namedItem('allowSynthetic').checked,rules:C.RULES.map(r=>{const row=form.querySelector(`[data-custom-rule="${r.id}"]`),val=k=>row.querySelector(`[data-rule-field="${k}"]`)?.value;return{id:r.id,action:val('action'),value:Number(val('value')),...(r.conditional?{unlock:{tdcEnabled:$('#yellow-tdc-enabled').checked,tdcThreshold:Number($('#yellow-tdc-threshold').value),priceEnabled:$('#yellow-price-enabled').checked,blueEnabled:$('#yellow-blue-enabled').checked,repairPct:Number($('#yellow-repair-pct').value)}}:{days:r.state?1:Number(val('days'))}),priority:Number(val('priority')),...(r.id==='ccc_top'?{stackWithCredit:$('#ccc-top-stack').checked}:{}),...(r.id==='blue'?{asset:$('#rule-blue-asset').value,steps:Number($('#rule-blue-steps').value),onlyIfNotLower:$('#blue-only-if-not-lower').checked}:{})};})};
+      const rules=C.RULES.map(r=>{
+        const row=form.querySelector(`[data-custom-rule="${r.id}"]`),val=k=>row.querySelector(`[data-rule-field="${k}"]`)?.value;
+        const exitOnWarning=val('duration')==='warning';
+        let days=r.state?1:Number(val('days'));
+        if(r.id==='blue'&&exitOnWarning&&!(Number.isInteger(days)&&days>=1&&days<=252))days=r.days;
+        const rule={id:r.id,action:val('action'),value:Number(val('value')),priority:Number(val('priority'))};
+        if(r.conditional){
+          rule.unlock={tdcEnabled:$('#yellow-tdc-enabled').checked,tdcThreshold:Number($('#yellow-tdc-threshold').value),
+            priceEnabled:$('#yellow-price-enabled').checked,repairPct:Number($('#yellow-repair-pct').value),blueEnabled:$('#yellow-blue-enabled').checked};
+        }else rule.days=days;
+        if(exitOnWarning)rule.exitOnWarning=true;
+        if(r.id==='ccc_top')rule.stackWithCredit=$('#ccc-top-stack').checked;
+        if(r.id==='blue')Object.assign(rule,{asset:$('#rule-blue-asset').value,steps:Number($('#rule-blue-steps').value),
+          onlyIfNotLower:$('#blue-only-if-not-lower').checked});
+        return rule;
+      });
+      return{schemaVersion:1,name:v('name'),asset:v('asset'),momentum:{method:method.value},
+        bearGateEnabled:$('#bear-gate-enabled').checked,bearGateMethod:$('#bear-gate-method').value,
+        drawdownGateEnabled:$('#drawdown-gate-enabled').checked,cccStressBlueLimitEnabled:$('#ccc-stress-blue-limit-enabled').checked,
+        baseExposure:Number(v('baseExposure')),band:Number(v('band'))/100,costMultiplier:Number(v('costMultiplier')),
+        allowSynthetic:form.elements.namedItem('allowSynthetic').checked,rules};
     }
     function dirty(){syncRows();if(busy)return;status.textContent=lastResult?'设置已修改。图中仍为上次生成的回测，请点击“生成回测”应用新设置。':'设置完成后点击“生成回测”。';status.classList.remove('error');$('#custom-stale').hidden=!lastResult;}
     function load(){

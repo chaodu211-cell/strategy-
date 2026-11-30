@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#172731">
 <title>双模型策略 · 持仓与研究</title>
 <meta name="description" content="读懂最优拟合与 CCC 利差信号，查看六种双模型策略的目标持仓、配置原因与历史检验。">
-<link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css?v=20261115-allocation-factors">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css?v=20261130-warning-exit">
 <link rel="stylesheet" href="./history-drawdowns.css?v=20261112-dd5">
 </head>
 <body>
@@ -67,6 +67,7 @@
 </ol>
 <p>常态和蓝点同时选择动量时，共用同一种选品方法。信号次一交易日收盘成交。</p>
 </div><p class="custom-instrument-note">自动使用所选底层当时可交易的最高倍数ETF，优先真实ETF；历史上没有高倍工具时自动使用较低倍数工具。蓝点分批可独立选择动量、QQQ或SOXX；蓝点分批和 vix反转抄底超出 ETF 倍数的敞口按固定 5% 年利率融资。</p><div class="custom-rule-help"><strong>同日规则怎样执行？</strong><p>蓝点抄底默认先比较敞口：只有不小于当天常态/锁仓目标时才参与排序。数字越大优先级越高；通常采用最高优先级的有效规则，同级按下表从上到下。启用CCC见顶累乘后，见顶预警可与优先选中的信用压力或高于200日线组合相乘，以两条中较高的优先级参与排序。不响应的规则不参与排序，其他规则不累乘。指定多头跟随常态底层，蓝点分批使用独立标的设置，空头使用纳指反向ETF；剩余资金持有 BIL。</p><p>普通事件窗口按交易日计算，包含触发日，每次新信号重新计时；蓝点分批按最近40日的实心蓝点天数计算；信用压力和高于200日线在条件保持期间生效。黄点触发后锁定，直至启用的TDC回落、QQQ价格修复或实心蓝点永久解锁条件满足；不按持续天数结束，解除后回到其他有效规则或常态。</p></div>
+<p id="warning-exit-help" class="custom-instrument-note">「任何预警退出」包括实心和空心红点、黄点、CCC 见顶，以及新进入信用压力或利差高于 200 日线。触发后结束抄底配置，按当日有效规则或常态调仓。VIX 反转在入场窗口内首次达到设定敞口后，持有至预警。</p>
 <p class="custom-mobile-hint">左右滑动设置表，调整敞口、持续天数与优先级 →</p><div class="table-scroll custom-rule-scroll"><table class="custom-rules"><thead><tr><th>预警 / 状态</th><th>发生时如何操作</th><th>敞口 / 乘数</th><th>持续交易日</th><th>优先级</th></tr></thead><tbody id="custom-rule-rows"></tbody></table></div>
 <div class="custom-bear-filter custom-ccc-blue-limit"><label class="bear-gate-toggle"><input type="checkbox" name="cccStressBlueLimitEnabled" id="ccc-stress-blue-limit-enabled">CCC压力位蓝点限制</label><p>仅在现有CCC极端压力状态（252日分位≥95）下启用，覆盖所有最终多头目标，包括蓝点抄底，不受规则优先级覆盖。</p><p><strong>最终多头目标 = min（原策略目标，3倍，50% ÷ 当日默认标的10日年化实现波动率）</strong></p><p id="ccc-blue-limit-monitor" aria-live="polite">监测标的跟随当日常态底层 · 10日年化实现波动率。</p><p>监测标的由“常态底层”决定：QQQ或SOXX使用对应标的，动量配置使用当日选中的标的。即使蓝点改用其他抄底标的，波动率监测仍跟随当日常态底层。使用标的复权日收益最近10个交易日的样本标准差 × √252，含信号日；不使用杠杆ETF的波动率。波动率回落时上限随之提高，CCC极端压力解除时撤除此上限，目标回到其他规则结果，不等待账户净值修复。空仓与空头目标保留；信号次一交易日收盘成交，实际持仓仍按原再平衡带执行。</p><p>默认关闭；勾选后点击“生成回测”应用。设置及每日波动率、限仓结果可随回测导出。</p></div>
 <details class="custom-options" open><summary>执行设置</summary>
@@ -86,5 +87,5 @@
 <footer><a class="footer-brand" href="#signals">双模 <span>STRATEGY LAB</span></a><span>用规则理解风险，用证据审视策略。</span><span id="footer-date">历史研究 · 2026-10-22</span></footer>
 </main></div><div class="toast" id="toast" role="status" hidden></div>
 <dialog id="strategy-dialog" class="strategy-dialog" aria-labelledby="strategy-dialog-title" aria-describedby="strategy-dialog-description"><div class="strategy-dialog-shell"><header class="strategy-dialog-header"><div><p class="eyebrow">STRATEGY PLAYBOOK</p><h2 id="strategy-dialog-title">策略详情</h2><p id="strategy-dialog-description">具体策略规则 · 当前仓位与依据</p></div><button class="strategy-close" data-close-strategy aria-label="关闭策略详情">×</button></header><div id="strategy-dialog-body" class="strategy-dialog-body"></div><footer class="strategy-dialog-footer"><button class="button" data-strategy-history>查看本策略历史图 →</button></footer></div></dialog>
-<script src="./strategy-details.js?v=20261115-all-strategies" defer></script><script src="./model-annotations.js?v=20261119-trade-reasons" defer></script><script src="./history-chart.js?v=20261119-trade-reasons" defer></script><script src="./custom-backtest.js?v=20261119-trade-reasons" defer></script><script src="./custom-controls.js?v=20261115-exeter" defer></script><script src="./app.js?v=20261119-trade-reasons" defer></script><script src="./forward.js?v=20261115-exeter" defer></script>
+<script src="./strategy-details.js?v=20261130-warning-exit" defer></script><script src="./model-annotations.js?v=20261119-trade-reasons" defer></script><script src="./history-chart.js?v=20261130-warning-exit" defer></script><script src="./custom-backtest.js?v=20261130-warning-exit" defer></script><script src="./custom-controls.js?v=20261130-warning-exit" defer></script><script src="./app.js?v=20261119-trade-reasons" defer></script><script src="./forward.js?v=20261130-warning-exit" defer></script>
 </body></html>

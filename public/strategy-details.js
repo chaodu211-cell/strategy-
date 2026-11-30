@@ -92,7 +92,7 @@
       const rule=config.rules.find(r=>r.id===id);
       if(!rule||rule.action==='ignore')return [];
       const value=['flat','ignore'].includes(rule.action)?'':` ${rule.value}`;
-      return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)}${rule.days?` · ${rule.days} 个交易日`:''} · 优先级 ${rule.priority}</li>`];
+      return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)}${rule.exitOnWarning?` · ${C.WARNING_EXIT_LABEL}`:rule.days?` · ${rule.days} 个交易日`:''} · 优先级 ${rule.priority}</li>`];
     }).join('');
     return currentContent(s)+
       `<section class="strategy-detail-section"><h3>当前依据</h3><ul class="strategy-active-rules">${s.reasons.map(r=>`<li>${esc(r.detail)}</li>`).join('')}</ul></section><section class="strategy-detail-section"><h3>登记规则</h3><p>常态 ${esc(asset)} · ${config.baseExposure} 倍 · 再平衡带 ${pct(config.band)} · 熊市闸门 ${esc(gate)}</p><ul class="strategy-active-rules">${rules}</ul></section>`;

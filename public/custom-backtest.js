@@ -4,7 +4,7 @@
   const RULES=Object.freeze([
     {id:'red',label:'实心红点',group:'最优拟合',days:30,priority:80,action:'flat',value:0},
     {id:'red_ad',label:'空心红点',group:'最优拟合',days:30,priority:75,action:'flat',value:0},
-    {id:'blue',label:'实心蓝点',group:'最优拟合',days:40,priority:95,action:'blue_ladder',value:1,steps:10},
+    {id:'blue',label:'实心蓝点',group:'最优拟合',days:40,priority:95,action:'blue_ladder',value:1,steps:10,canExitOnWarning:true},
     {id:'blue_soft',label:'空心蓝点',group:'最优拟合',days:20,priority:20,action:'ignore',value:1},
     {id:'yellow',label:'黄点预警',group:'最优拟合',conditional:true,priority:90,action:'flat',value:0},
     {id:'ccc_top',label:'CCC 见顶预警',group:'CCC 利差',days:63,priority:60,action:'scale',value:.5},
@@ -12,7 +12,7 @@
     {id:'ccc_stress',label:'信用压力（分位≥95）',group:'CCC 利差',state:true,days:1,priority:70,action:'scale',value:.5},
     {id:'ccc_above',label:'利差高于200日线',group:'CCC 利差',state:true,days:1,priority:50,action:'scale',value:.5},
     // Keep the existing nine signal-mask positions stable.
-    {id:'triangle',label:'vix反转',group:'最优拟合',days:10,priority:85,action:'scale',value:1},
+    {id:'triangle',label:'vix反转',group:'最优拟合',days:10,priority:85,action:'scale',value:1,canExitOnWarning:true},
   ].map(Object.freeze));
   const ACTIONS=Object.freeze({ignore:'不响应',flat:'清仓至 BIL',long:'指定多头敞口',short:'指定纳指空头',scale:'常态敞口 × 乘数',blue_ladder:'蓝点分批建仓'});
   const copy=x=>JSON.parse(JSON.stringify(x));
@@ -21,6 +21,9 @@
   const FINANCING_RATE=.05;
   const DATE=/^\d{4}-\d{2}-\d{2}$/;
   const TRIANGLE=RULES.at(-1);
+  const BLUE_INDEX=2, TRIANGLE_INDEX=RULES.length-1;
+  const WARNING_EXIT_LABEL='任何预警退出';
+  const WARNING_EXIT_IDS=new Set(['red','red_ad','yellow','ccc_top','ccc_stress','ccc_above']);
   const LEGACY_TRIANGLE={...TRIANGLE,action:'ignore'};
   const isVixBottomFishing=rule=>rule?.id===TRIANGLE.id&&rule.action==='scale';
   const canFinance=rule=>rule?.action==='blue_ladder'||isVixBottomFishing(rule);
@@ -92,6 +95,7 @@
       if(rule.action==='blue_ladder'){if(typeof rule.value!=='number'||!Number.isFinite(rule.value)||rule.value<0)throw new Error('蓝点 x 须为非负有限数，不设人为上限。');}
       else bound(rule.value,0,ruleValueMax(r.id,rule.action),r.label+(rule.action==='scale'?'乘数':'敞口'));
       if(!r.conditional)bound(rule.days,1,252,r.label+'持续交易日',true);bound(rule.priority,1,99,r.label+'优先级',true);
+      if(rule.exitOnWarning!==undefined&&(typeof rule.exitOnWarning!=='boolean'||!r.canExitOnWarning))throw new Error(`${r.label}的预警退出设置无效。`);
       const steps=rule.steps===undefined?10:rule.steps;
       if(r.id==='blue')bound(steps,1,252,'蓝点分批数 n',true);
       const onlyIfNotLower=rule.onlyIfNotLower===undefined?true:rule.onlyIfNotLower;
@@ -109,7 +113,7 @@
         if(rule.action!=='ignore'&&!unlock.tdcEnabled&&!unlock.priceEnabled&&!unlock.blueEnabled)throw new Error('黄点至少启用一个解锁条件：TDC回落、价格修复或实心蓝点永久解锁。');
         unlock={tdcEnabled:unlock.tdcEnabled,tdcThreshold:unlock.tdcThreshold,priceEnabled:unlock.priceEnabled,repairPct:unlock.repairPct,blueEnabled:unlock.blueEnabled};
       }
-      return{id:r.id,action:rule.action,value:rule.value,...(r.conditional?{unlock}:{days:rule.action==='blue_ladder'?40:rule.days}),priority:rule.priority,...(r.id==='ccc_top'?{stackWithCredit}:{}),...(r.id==='blue'?{steps,onlyIfNotLower,asset}:{})};
+      return{id:r.id,action:rule.action,value:rule.value,...(r.conditional?{unlock}:{days:rule.action==='blue_ladder'?40:rule.days}),...(rule.exitOnWarning?{exitOnWarning:true}:{}),priority:rule.priority,...(r.id==='ccc_top'?{stackWithCredit}:{}),...(r.id==='blue'?{steps,onlyIfNotLower,asset}:{})};
     });
     if(data&&usesTriangle(c)&&!hasTriangleCoverage(data.vixTermRelease,data.signalThrough&&data.signalThrough<c.end?data.signalThrough:c.end))throw new Error('vix反转信号未覆盖所选回测结束日。');
     const method=c.momentum?.method;
@@ -140,16 +144,54 @@
       if(matched.length){memory.locked=false;memory.releaseIndex=t;memory.releaseReason=matched.join('；');}
     }
     const yellowLock={locked:memory.locked,triggerDate:memory.triggerIndex===null?null:data.dates[memory.triggerIndex],releaseDate:memory.releaseIndex===null?null:data.dates[memory.releaseIndex],releaseReason:memory.releaseReason,tdc:finite(tdc)?tdc:null,qqqDrawdown52:finite(dd52)?dd52:null,unlock:{...unlock}};
-    const active=RULES.map((r,i)=>({...cfg.rules[i],label:r.label,index:r===TRIANGLE?2.5:i,sourceIndex:last[i],state:!!r.state,active:r.conditional?memory.locked:r.state?!!(mask&(1<<i)):t-last[i]<(cfg.rules[i].action==='blue_ladder'?40:cfg.rules[i].days)})).filter(r=>r.active&&r.action!=='ignore').sort((a,b)=>b.priority-a.priority||a.index-b.index);
+    const blueExit=cfg.rules[BLUE_INDEX].exitOnWarning&&cfg.rules[BLUE_INDEX].action!=='ignore';
+    const triangleExit=cfg.rules[TRIANGLE_INDEX].exitOnWarning&&cfg.rules[TRIANGLE_INDEX].action!=='ignore';
+    const exit=blueExit||triangleExit?(last.warningExit??={blueReset:-1,blueCount:0,triangleReset:-1,triangleHeld:false}):null;
+    let active=RULES.map((r,i)=>{
+      const rule=cfg.rules[i];
+      let enabled=r.conditional?memory.locked:r.state?!!(mask&(1<<i)):t-last[i]<(rule.action==='blue_ladder'?40:rule.days);
+      if(i===BLUE_INDEX&&blueExit)enabled=last[i]>exit.blueReset;
+      if(i===TRIANGLE_INDEX&&triangleExit)enabled=last[i]>exit.triangleReset&&(enabled||exit.triangleHeld);
+      return {...rule,label:r.label,index:r===TRIANGLE?2.5:i,sourceIndex:last[i],state:!!r.state,active:enabled};
+    }).filter(r=>r.active&&r.action!=='ignore').sort((a,b)=>b.priority-a.priority||a.index-b.index);
     const blueAsset=cfg.rules[2].asset??'inherit';
     const momentum=usesMomentum(cfg)?momentumChoice(data,t,last,cfg.momentum?.method):null;
     const defaultAsset=cfg.asset==='momentum'?momentum.selection:cfg.asset;
+    let warningExit=null;
+    if(exit){
+      const warnings=RULES.filter((r,i)=>WARNING_EXIT_IDS.has(r.id)&&(mask&(1<<i))&&(!r.state||!(data.signals[t-1]&(1<<i))));
+      if(warnings.length){
+        const stopped=[];
+        if(blueExit){
+          if(active.some(rule=>rule.id==='blue'))stopped.push('blue');
+          exit.blueReset=t;
+          exit.blueCount=0;
+        }
+        if(triangleExit){
+          const triangle=active.find(rule=>rule.id==='triangle');
+          const opening=triangle&&(!isVixBottomFishing(triangle)||(!drawdownGate?.active&&
+            (!cfg.cccStressBlueLimitEnabled||stressBlueLimit(data,t,defaultAsset,triangle.value).exposure===triangle.value)));
+          if(exit.triangleHeld||opening){
+            stopped.push('triangle');
+            exit.triangleHeld=false;
+            exit.triangleReset=t;
+          }
+        }
+        if(stopped.length){
+          const labels=stopped.map(id=>RULES.find(r=>r.id===id).label).join('、');
+          warningExit={rules:stopped,reason:`${WARNING_EXIT_LABEL}：${warnings.map(r=>r.label).join('、')}触发，结束${labels}仓位，按当日有效防守规则或常态调仓。`};
+          active=active.filter(rule=>rule.id!=='blue'&&rule.id!=='triangle');
+        }
+      }else if(blueExit&&(mask&(1<<BLUE_INDEX)))exit.blueCount++;
+    }
     let desired=cfg.baseExposure,selection=defaultAsset,blueLadder=null;
     const ladder=active.find(r=>r.action==='blue_ladder');
     const ladderAsset=blueAsset==='inherit'?defaultAsset:blueAsset==='momentum'?(momentum?.selection??defaultAsset):blueAsset;
     if(ladder){
-      let count=0;for(let i=Math.max(0,t-39);i<=t;i++)if(data.signals[i]&(1<<2))count++;
-      blueLadder={asset:ladderAsset,assetMode:blueAsset,count,steps:ladder.steps??10,cap:ladder.value,target:ladder.value*Math.min(1,count/(ladder.steps??10)),windowStart:data.dates[Math.max(0,t-39)],windowEnd:data.dates[t],selected:false};
+      const start=blueExit?exit.blueReset+1:Math.max(0,t-39);
+      let count=blueExit?exit.blueCount:0;
+      if(!blueExit)for(let i=start;i<=t;i++)if(data.signals[i]&(1<<BLUE_INDEX))count++;
+      blueLadder={asset:ladderAsset,assetMode:blueAsset,count,steps:ladder.steps??10,cap:ladder.value,target:ladder.value*Math.min(1,count/(ladder.steps??10)),windowStart:data.dates[start],windowEnd:data.dates[t],selected:false};
     }
     // Top warning can pair with one credit state. The pair competes at its higher
     // member priority; stress and above-MA are still alternatives, never a triple product.
@@ -209,6 +251,7 @@
     const limited=Math.abs(originalExposure-requested)>1e-9*Math.max(1,Math.abs(requested));
     const cccStressBlueLimit=cfg.cccStressBlueLimitEnabled?stressBlueLimit(data,t,defaultAsset,originalExposure):null;
     const exposure=cccStressBlueLimit?.exposure??originalExposure;
+    if(triangleExit&&winner?.id==='triangle'&&(!vixBottomFishing||Math.abs(exposure-winner.value)<1e-9))exit.triangleHeld=true;
     if(cccStressBlueLimit?.applied){
       const ratio=exposure/originalExposure;
       for(let j=0;j<weights.length;j++)if(j!==bil)weights[j]*=ratio;
@@ -218,7 +261,8 @@
     const action=vixBottomFishing
       ? `${winner.label}：抄底仓位，${selection} ${number(winner.value)} 倍底层敞口`
       : winner?`${winner.label}：${ACTIONS[winner.action]}${!['flat','ignore'].includes(winner.action)?' '+number(winner.value)+(winner.action==='scale'?'':'×'):''}`:`常态：${selection} ${number(cfg.baseExposure)}×`;
-    const reasons=[winner?`${action}。${winner.id==='yellow'?'锁定至解锁条件满足，不按天数到期':winner.state?'条件保持时生效':`信号日 ${data.dates[winner.sourceIndex]}，有效 ${winner.days} 个交易日（含信号日）`}；优先级 ${winner.priority}。`:`当前无已启用的预警规则生效，按常态 ${selection} ${number(cfg.baseExposure)} 倍配置。`];
+    const duration=winner?.id==='yellow'?'锁定至解锁条件满足，不按天数到期':winner?.state?'条件保持时生效':winner?.exitOnWarning&&(winner.id==='blue'||exit.triangleHeld)?`信号日 ${data.dates[winner.sourceIndex]}，${WARNING_EXIT_LABEL}`:winner?`信号日 ${data.dates[winner.sourceIndex]}，有效 ${winner.days} 个交易日（含信号日）`:'';
+    const reasons=[winner?`${action}。${duration}；优先级 ${winner.priority}。`:`当前无已启用的预警规则生效，按常态 ${selection} ${number(cfg.baseExposure)} 倍配置。`];
     if(bearGate?.method==='ensemble'){
       const b=bearGate,f=b.families;
       const votes=`200日线且均线下行 ${f.trend.bullish}/${f.trend.total}、收盘高于均线 ${f.ma.bullish}/${f.ma.total}、月线 ${f.monthly.bullish}/${f.monthly.total}、动量 ${f.momentum.bullish}/${f.momentum.total} 看多`;
@@ -249,7 +293,8 @@
         reasons.push(`黄点锁定中，自 ${yellowLock.triggerDate} 触发；${checks.join('；')}。任一已启用条件满足即解除，缺失值不视为达标；黄点当日优先触发，下一信号日起检查解除。实心蓝点解锁与蓝点是否实际成交分开判断。`);
       }else reasons.push(`黄点已于 ${yellowLock.releaseDate} 信号日解除：${yellowLock.releaseReason}。解除后执行其他有效规则或常态；未出现新黄点前不重新锁定。`);
     }
-    if(blueLadder)reasons.push(`${blueLadder.asset} 蓝点分批${blueLadder.selected?'生效':'候选'}：最近40个交易日（${blueLadder.windowStart} 至 ${blueLadder.windowEnd}，含当日）有 ${blueLadder.count} 个实心蓝点日；上限 x=${number(blueLadder.cap)} 倍，分 n=${blueLadder.steps} 次加满，目标 ${number(blueLadder.cap)} × min(1, ${blueLadder.count}/${blueLadder.steps}) = ${number(blueLadder.target)} 倍。旧蓝点移出窗口后不再计数，空心蓝点不计入。`);
+    if(blueLadder)reasons.push(`${blueLadder.asset} 蓝点分批${blueLadder.selected?'生效':'候选'}：${blueExit?'自上次预警后':'最近40个交易日'}（${blueLadder.windowStart} 至 ${blueLadder.windowEnd}，含当日）有 ${blueLadder.count} 个实心蓝点日；上限 x=${number(blueLadder.cap)} 倍，分 n=${blueLadder.steps} 次加满，目标 ${number(blueLadder.cap)} × min(1, ${blueLadder.count}/${blueLadder.steps}) = ${number(blueLadder.target)} 倍。${blueExit?'新预警清空累计次数。':'旧蓝点移出窗口后不再计数，空心蓝点不计入。'}`);
+    if(warningExit)reasons.push(warningExit.reason);
     if(applicable.length>1)reasons.push(`同时生效：${applicable.map(r=>r.label+'（'+r.priority+'）').join('、')}；${creditStack?.selected?'本次采用CCC见顶与所选信用状态的累乘组合，其余规则不累乘':'采用优先级最高者，同级按设置表顺序'}。`);
     if(limited)reasons.push(`期望 ${number(requested)}×；按当时可交易工具与资金权重不超过100%的限制，限仓前可实现目标 ${number(originalExposure)}×，余款持BIL。`);
     if(cccStressBlueLimit){
@@ -306,7 +351,7 @@
       }));
       allocationBreakdown={baseExposure:cfg.baseExposure,steps,skipped};
     }
-    return{weights,exposure,vixReversalSignalDate,drawdownGate,desired:requested,selection,momentum,blueLadder,blueComparison,creditStack,bearGate,cccStressBlueLimit,yellowLock,winner:winner?.id||null,activeRules:active.map(rule=>rule.id),state,reasons,limited,synthetic:!!tool?.synthetic,...(allocationBreakdown?{allocationBreakdown}:{})};
+    return{weights,exposure,vixReversalSignalDate,drawdownGate,desired:requested,selection,momentum,blueLadder,blueComparison,creditStack,bearGate,cccStressBlueLimit,yellowLock,winner:winner?.id||null,activeRules:active.map(rule=>rule.id),state,reasons,limited,synthetic:!!tool?.synthetic,...(warningExit?{warningExit}:{}),...(allocationBreakdown?{allocationBreakdown}:{})};
   }
   function publishedTarget(data,t,target,configVersion){
     const {selection,state,reasons,allocationBreakdown,vixReversalSignalDate}=target;
@@ -552,12 +597,12 @@
       if(t===start)reasons.push('窗口首日收盘继承前一交易日目标，净值从1起算；首日不虚构成交，下一交易日起计收益和成本。');
       if(rebalanced&&rebalanceOnly)reasons.push(`目标不变，实际资金权重偏离超过 ${number(cfg.band*100)} 个百分点，按自定义再平衡带调仓。`);
       points[date]={signalDate:data.dates[targetIndex(t-1)],state:target.state,selection:target.selection,holdings:weights.flatMap((w,j)=>j!==bil&&w>1e-9?[[data.symbols[j].symbol,w]]:[]),cash:weights[bil],exposure,targetHoldings:target.weights.flatMap((w,j)=>j!==bil&&w>1e-9?[[data.symbols[j].symbol,w]]:[]),targetCash:target.weights[bil],targetExposure:target.exposure,rebalanced,reasons,nav,benchmarkNav,band:cfg.band,rebalanceOnly,momentum:target.momentum,blueLadder:target.blueLadder,blueComparison:target.blueComparison,creditStack:target.creditStack,bearGate:target.bearGate,drawdownGate:target.drawdownGate,cccStressBlueLimit:target.cccStressBlueLimit,yellowLock:target.yellowLock,financingInterest,financingAnnualRate:FINANCING_RATE,
-        winningRule:target.winner,activeRules:target.activeRules,vixReversalSignalDate:target.vixReversalSignalDate};
+        winningRule:target.winner,activeRules:target.activeRules,vixReversalSignalDate:target.vixReversalSignalDate,...(target.warningExit?{warningExit:target.warningExit}:{})};
       history.push({date,nav});benchmark.push({date,nav:benchmarkNav});turnover.push(turn);
     }
     const metrics=stats(history,turnover),benchmarkMetrics=stats(benchmark,turnover.map(()=>0));
     return{config:cfg,range:{start:data.dates[start],end:data.dates[end]},history,benchmark,metrics,benchmarkMetrics,details:{points,trades},audit:{inputHash:data.meta.inputHash,...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),days:history.length,bearGateDays,bearGateAppliedDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
   }
   function readings(data){return Object.fromEntries(data.dates.flatMap((d,i)=>{const v=data.readings[i],mask=data.signals[i];return v?[[d,{temperature:v[0],tdc:v[1],creditSpread:v[2],creditMA200:v[3],creditPercentile:v[4],creditSourceDate:v[5],creditStress:!!(mask&(1<<7)),creditAbove:!!(mask&(1<<8))}]]:[];}));}
-  root.CustomBacktest=Object.freeze({RULES,ACTIONS,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,resolveTarget,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
+  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,resolveTarget,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
 })(typeof window!=='undefined'?window:globalThis);

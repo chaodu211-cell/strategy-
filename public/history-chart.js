@@ -79,7 +79,7 @@
     const x=value=>`${n(value)}倍`,p=value=>`${n(value*100)}%`;
     const base=String(detail.state||'常态').split(' · ')[0],rules=config.rules||[];
     const rule=rules.find(r=>customRuleLabels[r.id]===base),ladder=detail.blueLadder,credit=detail.creditStack;
-    const reasons=[],source=detail.reasons||[];
+    const reasons=detail.warningExit?[detail.warningExit.reason]:[],source=detail.reasons||[];
     const partialGate=detail.bearGate?.applied&&detail.bearGate.method==='ensemble'&&detail.bearGate.multiplier>0;
     if(detail.bearGate?.applied&&!partialGate)reasons.push(detail.bearGate.method==='ensemble'?'熊市闸门（四类投票）：四类趋势信号全部看空，常态多头归零。':'熊市闸门：QQQ低于200日线且均线下行，常态多头归零。');
     else if(ladder?.selected)reasons.push(`蓝点分批：${ladder.asset}，已建 ${Math.min(ladder.count,ladder.steps)}/${ladder.steps} 份，原目标 ${x(ladder.target)}。`);
@@ -128,7 +128,7 @@
   function customTransitions(previous, detail, config) {
     const reasons=[],oldRule=previous.winningRule;
     const oldRuleWasUsed=previous.creditStack?.selected||previous.state?.split(' · ')[0]===customRuleLabels[oldRule];
-    if(oldRule&&oldRule!=='yellow'&&oldRuleWasUsed&&detail.activeRules&&!detail.activeRules.includes(oldRule)){
+    if(oldRule&&oldRule!=='yellow'&&!detail.warningExit?.rules.includes(oldRule)&&oldRuleWasUsed&&detail.activeRules&&!detail.activeRules.includes(oldRule)){
       const label=customRuleLabels[oldRule]||oldRule;
       const window=oldRule==='blue'&&config.rules?.find(rule=>rule.id===oldRule)?.action==='blue_ladder'?'40 日滚动窗口':'有效期';
       reasons.push(oldRule==='ccc_stress'||oldRule==='ccc_above'?`${label}条件退出。`:`${label}的${window}结束。`);
@@ -138,7 +138,8 @@
     }
     const oldLadder=previous.blueLadder,ladder=detail.blueLadder;
     if(oldLadder?.selected&&ladder?.selected&&oldLadder.target!==ladder.target&&oldLadder.count!==ladder.count){
-      reasons.push(`最近 40 个交易日的实心蓝点日数 ${oldLadder.count} → ${ladder.count}，分批目标 ${multiple(oldLadder.target)} → ${multiple(ladder.target)}。`);
+      const blueRule=config.rules?.find(rule=>rule.id==='blue');
+      reasons.push(`${blueRule?.exitOnWarning?'上次预警后的':'最近 40 个交易日的'}实心蓝点日数 ${oldLadder.count} → ${ladder.count}，分批目标 ${multiple(oldLadder.target)} → ${multiple(ladder.target)}。`);
     }
     if(previous.creditStack?.selected&&!detail.creditStack?.selected){
       reasons.push('退出 CCC 见顶与信用状态的累乘配置。');
