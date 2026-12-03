@@ -7,6 +7,7 @@ export const SOURCE_URLS = Object.freeze({
 });
 const BEST_REPO = 'chaodu211-cell/best-weights';
 const CREDIT_REPO = 'chaodu211-cell/ccc-spread';
+const GFSI_REPO = 'chaodu211-cell/GFSI';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const finite = n => typeof n === 'number' && Number.isFinite(n);
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -71,6 +72,28 @@ async function headSHA(fetchImpl,repo,force=false) {
   if(!/^[a-f\d]{40}$/.test(value.sha))throw new Error('GitHub 提交标识无效');headCache.set(key,{sha:value.sha,at:Date.now()});return value.sha;
 }
 const rawURL=(repo,sha,path)=>`https://raw.githubusercontent.com/${repo}/${sha}/${path.split('/').map(encodeURIComponent).join('/')}`;
+export function gfsiSignalSnapshot(revision, dailyCSV, signalsCSV) {
+  const daily = parseCSV(dailyCSV);
+  if (!daily.length || !daily.every((row, index) => dateValid(row.date) &&
+    (index === 0 || row.date > daily[index - 1].date))) throw new Error('GFSI 日度日期无效');
+  const through = daily.findLast(row => row.mkt && Number(row.mkt) > 0 &&
+    row.pct3y && Number.isFinite(Number(row.pct3y)))?.date;
+  if (!through) throw new Error('GFSI 缺少有效的日度读数');
+  const signals = parseCSV(signalsCSV);
+  if (!signals.length || !signals.every(row => dateValid(row.date) && row.kind)) {
+    throw new Error('GFSI 信号表缺少有效的日期或类型');
+  }
+  const dates = signals.filter(row => row.kind === '底部信号').map(row => row.date);
+  if (dates.some(date => date > through)) throw new Error('GFSI 底部信号超出日度覆盖范围');
+  return {sourceRevision:revision, through, events:Object.fromEntries(dates.sort().map(date => [date,true]))};
+}
+export async function loadGfsiSignals(fetchImpl, previous) {
+  const revision = await headSHA(fetchImpl, GFSI_REPO);
+  if (revision === previous?.sourceRevision) return previous;
+  const [daily, signals] = await Promise.all(['daily.csv','signals.csv'].map(file =>
+    fetchText(fetchImpl, rawURL(GFSI_REPO, revision, 'output/web/' + file))));
+  return gfsiSignalSnapshot(revision, daily, signals);
+}
 function eventFromFlags(dates,flags,type,label){let i=flags.length-1;while(i>=0&&!flags[i])i--;return{type,label,date:i>=0?dates[i]:null,age:i>=0?dates.length-1-i:null};}
 function validateDates(dates){if(!Array.isArray(dates)||dates.length<252)throw new Error('模型交易日历不足');for(let i=0;i<dates.length;i++){if(!dateValid(dates[i])||(i&&dates[i]<=dates[i-1]))throw new Error('模型交易日历无效');}}
 

@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {loadRemoteSources} from '../worker/sources.js';
+import {loadGfsiSignals,loadRemoteSources} from '../worker/sources.js';
 import {calculateLive,rebaseSeed} from '../lib/live-engine.js';
 import {advanceLedger,queueTargets,publicLedger} from '../lib/forward-ledger.js';
 import {latestModels} from '../worker/index.js';
@@ -24,6 +24,8 @@ let live=null,market,remote;
 const [base,seed,prior,priorForward]=await Promise.all([read('public/data.json'),read('lib/live-seed.json'),
   read('public/daily-live.json').catch(()=>null),read('public/forward.json').catch(()=>null)]);
 let vixTermRelease=prior?.vixTermRelease;
+const gfsiPath='public/gfsi-signals.json';
+let gfsiSignals=await read(gfsiPath).catch(()=>null);
 const version=seed.researchVersion;
 const sameRelease=prior?.data?.meta?.researchVersion===version;
 try{
@@ -36,11 +38,22 @@ try{
     if(new URL(url).hostname==='api.github.com'&&process.env.GITHUB_TOKEN)headers.set('Authorization','Bearer '+process.env.GITHUB_TOKEN);
     return fetch(url,{...options,headers});
   };
-  remote=await loadRemoteSources(nativeFetch,market);
+  const [modelSources,gfsiUpdate]=await Promise.all([
+    loadRemoteSources(nativeFetch,market),
+    loadGfsiSignals(nativeFetch,gfsiSignals).catch(error=>({error:error.message}))
+  ]);
+  remote=modelSources;
+  if(C.hasGfsiCoverage(gfsiUpdate,gfsiSignals?.through??'2000-01-01')){
+    if(gfsiUpdate.sourceRevision!==gfsiSignals?.sourceRevision)await save(gfsiPath,gfsiUpdate);
+    gfsiSignals=gfsiUpdate;
+  }else if(C.usesGfsi(config.custom)){
+    status.warnings.push('GFSI 更新未完成，沿用上次读数。'+(gfsiUpdate.error??''));
+  }
   const observedTriangle=remote.best?.data?.vix_term_release;
   if(C.hasTriangleCoverage(observedTriangle,vixTermRelease?.through??'2006-01-01'))vixTermRelease=observedTriangle;
   const observedAt=new Date().toISOString();
   const evidence={observedAt,marketFetchedAt:market.fetchedAt,sources:remote.sources,modelRows:remote.rows.filter(r=>r.date>(state.checkpoint?.date||'2026-10-22')),marketRows:market.rows.filter(r=>r.date>=(state.strategies.map(s=>s.lastDate).filter(Boolean).sort()[0]||config.startDate))};
+  if(C.usesGfsi(config.custom))evidence.gfsiSignals=gfsiSignals;
   const sourceHash=hash(evidence);
   // Value existing positions before observing new targets: late inputs never create past trades.
   state=advanceLedger(state,market.rows,{observedAt,sourceHash});
@@ -86,6 +99,7 @@ try{
     if(C.usesTriangle(registered)){
       panel.vixTermRelease=vixTermRelease??await read('public/vix-term-release.json');
     }
+    if(C.usesGfsi(registered))panel.gfsiSignals=gfsiSignals;
     if(C.usesDgs30(registered)){
       panel.dgs30=(await read('public/dgs30.json')).yieldsBp;
       const warning=await extendDgs30(panel,extra);
@@ -93,6 +107,8 @@ try{
     }
     if(C.usesTriangle(registered)&&!C.hasTriangleCoverage(panel.vixTermRelease,panel.meta.end)){
       status.warnings.push('vix反转信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
+    }else if(C.usesGfsi(registered)&&!C.hasGfsiCoverage(gfsiSignals,panel.meta.end)){
+      status.warnings.push('GFSI 底部信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
     }else{
       const custom=C.validate({...registered,end:panel.meta.end},panel),memory=C.RULES.map(()=>-1e9);let latest;
       const last=panel.dates.length-1;
@@ -137,7 +153,7 @@ if(researchHistory&&registration){
       read('public/dgs30.json'),vixTermRelease??read('public/vix-term-release.json')
     ]);
     const extension=customHistory(panel,researchHistory,state.customRows??[],market?.rows??[],customExtension);
-    const updated=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,registration);
+    const updated=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,registration,gfsiSignals);
     customExtension=extension;
     validation=updated;
   }catch(error){

@@ -13,16 +13,16 @@
     try{const saved=JSON.parse(localStorage.getItem(STORAGE));if(saved){
       if(Array.isArray(saved.rules)&&!saved.rules.some(r=>r?.id===triangleDefault.id))saved.rules.push(triangleDefault);
       draft=C.validate({...saved,start:initial.start,end:initial.end});migratedMomentum=C.usesMomentum(draft)&&!saved.momentum?.longBond;migratedBearGate=Object.hasOwn(saved,'bear200Enabled');migratedCreditStack=saved.rules?.find(r=>r.id==='ccc_top')?.stackWithCredit===undefined;migratedYellow=!saved.rules?.find(r=>r.id==='yellow')?.unlock;migratedTools=Object.hasOwn(saved,'toolMode');migratedBlueComparison=saved.rules?.find(r=>r.id==='blue')?.onlyIfNotLower===undefined;migratedBlueUnlock=saved.rules?.find(r=>r.id==='yellow')?.unlock?.blueEnabled===undefined;}}catch{}
-    const triangle=C.RULES.find(r=>r.id==='triangle');
-    const displayRules=C.RULES.filter(r=>r!==triangle).flatMap(r=>r.id==='blue'?[r,triangle]:[r]);
+    const bottomRules=C.RULES.filter(r=>C.isBottomRule(r.id));
+    const displayRules=C.RULES.filter(r=>!C.isBottomRule(r.id)).flatMap(r=>r.id==='blue'?[r,...bottomRules]:[r]);
     function durationCell(r){
       if(r.conditional)return '<span class="custom-state-duration">条件解锁</span>';
       if(r.state)return '<span class="custom-state-duration">条件保持时</span>';
-      const days=`<label class="${r===triangle?'custom-window-label':'sr-only'}" for="rule-${r.id}-days" data-days-label>${r.label}持续交易日</label><input id="rule-${r.id}-days" data-rule-field="days" type="number" min="1" max="252" step="1" required>`;
+      const days=`<label class="${C.isBottomRule(r.id)?'custom-window-label':'sr-only'}" for="rule-${r.id}-days" data-days-label>${r.label}持续交易日</label><input id="rule-${r.id}-days" data-rule-field="days" type="number" min="1" max="252" step="1" required>`;
       if(!r.canExitOnWarning)return days;
       return `<div class="custom-duration"><label class="sr-only" for="rule-${r.id}-duration">${r.label}退出方式</label><select id="rule-${r.id}-duration" data-rule-field="duration" aria-describedby="warning-exit-help"><option value="fixed">固定交易日</option><option value="warning">${esc(C.WARNING_EXIT_LABEL)}</option></select><div data-days-group>${days}</div></div>`;
     }
-    $('#custom-rule-rows').innerHTML=displayRules.map(r=>`<tr data-custom-rule="${r.id}"><th scope="row"${r===triangle?' title="VIX 倒挂解除。以常态底层为标的，首次生效时一次性建立 n 倍敞口的抄底仓位，熊市闸门跳过该仓位。"':''}><span class="custom-rule-group">${r.group}</span>${esc(r.label)}</th><td><label class="sr-only" for="rule-${r.id}-action">${r.label}操作</label><select id="rule-${r.id}-action" data-rule-field="action">${Object.keys(C.ACTIONS).filter(key=>key!=='blue_ladder'||r.id==='blue').map(key=>`<option value="${key}">${esc(C.actionLabel(r.id,key))}</option>`).join('')}</select></td><td><label class="sr-only" for="rule-${r.id}-value">${r.label}敞口或乘数</label><div class="custom-number"><input id="rule-${r.id}-value" data-rule-field="value" type="number" min="0" max="3" step="0.05" required><span data-rule-unit></span></div></td><td>${durationCell(r)}</td><td><label class="sr-only" for="rule-${r.id}-priority">${r.label}优先级</label><input id="rule-${r.id}-priority" data-rule-field="priority" type="number" min="1" max="99" step="1" required></td></tr>${r.id==='ccc_top'?'<tr class="ccc-stack-options" id="ccc-stack-options"><td colspan="5"><label class="ccc-stack-toggle"><input id="ccc-top-stack" type="checkbox">见顶预警与信用压力或高于200日线累乘（默认）</label><p id="ccc-stack-preview"></p><p>仅当双方操作均为“常态敞口 × 乘数”且同时生效时累乘；信用压力与高于200日线先按优先级选一条，同级选表中靠前者，不进行三项累乘。组合以两条中较高的优先级与其他规则比较，仍可能被红点、黄点或蓝点等更高优先级规则覆盖。关闭后恢复单条优先级规则。</p></td></tr>':''}${r.id==='yellow'?'<tr class="yellow-unlock-options" id="yellow-unlock-options"><td colspan="5"><div class="yellow-unlock-settings"><div><label class="yellow-toggle"><input id="yellow-tdc-enabled" type="checkbox">TDC 回落时解除</label><label for="yellow-tdc-threshold">TDC 严格低于<input id="yellow-tdc-threshold" type="number" min="0" max="100" step="0.1" required></label></div><div><label class="yellow-toggle"><input id="yellow-price-enabled" type="checkbox">QQQ 价格修复时解除</label><label for="yellow-repair-pct">距52周高点不超过<span class="custom-number"><input id="yellow-repair-pct" type="number" min="0" max="100" step="0.1" required><span>%</span></span></label></div><div class="yellow-blue-option"><label class="yellow-toggle"><input id="yellow-blue-enabled" type="checkbox">实心蓝点永久解锁（默认）</label><p>实心蓝点出现即解除本次黄点锁定；蓝点窗口结束也不重新锁仓，直到新黄点再次触发。</p></div></div><p class="yellow-unlock-note">任一已启用条件满足即解除，至少启用一项。黄点当日先锁定，从下一信号日起检查；不按持续天数结束。价格修复使用QQQ复权收盘价与最近252个交易日最高收盘价比较，至少60个有效交易日。缺失读数不视为达标。</p><p class="yellow-unlock-note">解除后按其他有效规则或常态配置，次一交易日收盘成交。勾选蓝点永久解锁后，解锁先于持仓规则与敞口比较，与蓝点操作是否启用、是否成交无关；空心蓝点不计。黄蓝同日先锁定；解除后，只有新黄点才会再次锁定。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-comparison-options" id="blue-comparison-options"><td colspan="5"><label class="blue-comparison-toggle"><input id="blue-only-if-not-lower" type="checkbox">仅当抄底敞口不小于当日常态/锁仓敞口时执行（默认）</label><p>先排除实心蓝点，按当天其余有效规则计算常态/锁仓目标，再与抄底目标比较；相等也满足。未达标则沿用当天配置，达标后仍按优先级执行。比较带方向的目标底层敞口（空头为负），不是ETF资金权重或漂移后的实际持仓。黄点是否永久解除取决于“实心蓝点永久解锁”开关，与是否实际采用抄底配置分开判断。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-ladder-options" id="blue-ladder-options" hidden><td colspan="5"><div class="blue-ladder-settings"><label for="rule-blue-asset" class="blue-asset-label">分批买入标的<select id="rule-blue-asset"><option value="inherit">跟随常态（原设置）</option><option value="momentum">动量 · QQQ / SOXX</option><option value="QQQ">QQQ · 纳指100</option><option value="SOXX">SOXX · 半导体</option></select></label><label for="rule-blue-steps">分批数 n<input id="rule-blue-steps" type="number" min="1" max="252" step="1" required></label><div><strong id="blue-ladder-asset-title">分批买入独立标的 · 滚动40个交易日</strong><p id="blue-ladder-preview"></p><p id="blue-ladder-duration-note"></p><p>每个实心蓝点日增加一份 x/n，最多 x 倍。仍按优先级、可交易工具及再平衡带执行。融资年利率固定5%。</p></div></div></td></tr>':''}`).join('');
+    $('#custom-rule-rows').innerHTML=displayRules.map(r=>`<tr data-custom-rule="${r.id}"><th scope="row"${r.id==='triangle'?' title="VIX 倒挂解除。以常态底层为标的，首次生效时一次性建立 n 倍敞口的抄底仓位，熊市闸门跳过该仓位。"':r.id==='gfsi'?' title="GFSI 模型发布的底部信号，响应方式与 vix反转相同。"':''}><span class="custom-rule-group">${r.group}</span>${esc(r.label)}</th><td><label class="sr-only" for="rule-${r.id}-action">${r.label}操作</label><select id="rule-${r.id}-action" data-rule-field="action">${Object.keys(C.ACTIONS).filter(key=>key!=='blue_ladder'||r.id==='blue').map(key=>`<option value="${key}">${esc(C.actionLabel(r.id,key))}</option>`).join('')}</select></td><td><label class="sr-only" for="rule-${r.id}-value">${r.label}敞口或乘数</label><div class="custom-number"><input id="rule-${r.id}-value" data-rule-field="value" type="number" min="0" max="3" step="0.05" required><span data-rule-unit></span></div></td><td>${durationCell(r)}</td><td><label class="sr-only" for="rule-${r.id}-priority">${r.label}优先级</label><input id="rule-${r.id}-priority" data-rule-field="priority" type="number" min="1" max="99" step="1" required></td></tr>${r.id==='ccc_top'?'<tr class="ccc-stack-options" id="ccc-stack-options"><td colspan="5"><label class="ccc-stack-toggle"><input id="ccc-top-stack" type="checkbox">见顶预警与信用压力或高于200日线累乘（默认）</label><p id="ccc-stack-preview"></p><p>仅当双方操作均为“常态敞口 × 乘数”且同时生效时累乘；信用压力与高于200日线先按优先级选一条，同级选表中靠前者，不进行三项累乘。组合以两条中较高的优先级与其他规则比较，仍可能被红点、黄点或蓝点等更高优先级规则覆盖。关闭后恢复单条优先级规则。</p></td></tr>':''}${r.id==='yellow'?'<tr class="yellow-unlock-options" id="yellow-unlock-options"><td colspan="5"><div class="yellow-unlock-settings"><div><label class="yellow-toggle"><input id="yellow-tdc-enabled" type="checkbox">TDC 回落时解除</label><label for="yellow-tdc-threshold">TDC 严格低于<input id="yellow-tdc-threshold" type="number" min="0" max="100" step="0.1" required></label></div><div><label class="yellow-toggle"><input id="yellow-price-enabled" type="checkbox">QQQ 价格修复时解除</label><label for="yellow-repair-pct">距52周高点不超过<span class="custom-number"><input id="yellow-repair-pct" type="number" min="0" max="100" step="0.1" required><span>%</span></span></label></div><div class="yellow-blue-option"><label class="yellow-toggle"><input id="yellow-blue-enabled" type="checkbox">实心蓝点永久解锁（默认）</label><p>实心蓝点出现即解除本次黄点锁定；蓝点窗口结束也不重新锁仓，直到新黄点再次触发。</p></div></div><p class="yellow-unlock-note">任一已启用条件满足即解除，至少启用一项。黄点当日先锁定，从下一信号日起检查；不按持续天数结束。价格修复使用QQQ复权收盘价与最近252个交易日最高收盘价比较，至少60个有效交易日。缺失读数不视为达标。</p><p class="yellow-unlock-note">解除后按其他有效规则或常态配置，次一交易日收盘成交。勾选蓝点永久解锁后，解锁先于持仓规则与敞口比较，与蓝点操作是否启用、是否成交无关；空心蓝点不计。黄蓝同日先锁定；解除后，只有新黄点才会再次锁定。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-comparison-options" id="blue-comparison-options"><td colspan="5"><label class="blue-comparison-toggle"><input id="blue-only-if-not-lower" type="checkbox">仅当抄底敞口不小于当日常态/锁仓敞口时执行（默认）</label><p>先排除实心蓝点，按当天其余有效规则计算常态/锁仓目标，再与抄底目标比较；相等也满足。未达标则沿用当天配置，达标后仍按优先级执行。比较带方向的目标底层敞口（空头为负），不是ETF资金权重或漂移后的实际持仓。黄点是否永久解除取决于“实心蓝点永久解锁”开关，与是否实际采用抄底配置分开判断。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-ladder-options" id="blue-ladder-options" hidden><td colspan="5"><div class="blue-ladder-settings"><label for="rule-blue-asset" class="blue-asset-label">分批买入标的<select id="rule-blue-asset"><option value="inherit">跟随常态（原设置）</option><option value="momentum">动量 · QQQ / SOXX</option><option value="QQQ">QQQ · 纳指100</option><option value="SOXX">SOXX · 半导体</option></select></label><label for="rule-blue-steps">分批数 n<input id="rule-blue-steps" type="number" min="1" max="252" step="1" required></label><div><strong id="blue-ladder-asset-title">分批买入独立标的 · 滚动40个交易日</strong><p id="blue-ladder-preview"></p><p id="blue-ladder-duration-note"></p><p>每个实心蓝点日增加一份 x/n，最多 x 倍。仍按优先级、可交易工具及再平衡带执行。融资年利率固定5%。</p></div></div></td></tr>':''}`).join('');
     function syncRows(){
       const monitorAsset=asset.value;
       $('#ccc-blue-limit-monitor').textContent=`当前监测：${monitorAsset==='momentum'?'动量选中的 QQQ / SOXX（每个信号日随常态选品结果变化）':monitorAsset}，由常态底层设置决定 · 10日年化实现波动率。`;
@@ -43,7 +43,7 @@
         if(ladder)amount.removeAttribute('max');
         else amount.max=String(C.ruleValueMax(row.dataset.customRule,action));
         amount.step=ladder?'any':'0.05';
-        row.querySelector('[data-rule-unit]').textContent=disabled?'—':action==='scale'?'乘数':ladder?'x 倍':'倍';
+        row.querySelector('[data-rule-unit]').textContent=disabled?'—':action==='scale'&&!C.isBottomRule(row.dataset.customRule)?'乘数':ladder?'x 倍':'倍';
         row.querySelector('[data-rule-field="priority"]').disabled=action==='ignore';
         const days=row.querySelector('[data-rule-field="days"]'),duration=row.querySelector('[data-rule-field="duration"]');
         const exitOnWarning=duration?.value==='warning';
@@ -54,9 +54,9 @@
           const group=row.querySelector('[data-days-group]');
           if(group)group.hidden=hideDays;
           days.disabled=action==='ignore'||ladder||hideDays;
-          if(row.dataset.customRule==='triangle'){
+          if(C.isBottomRule(row.dataset.customRule)){
             const label=row.querySelector('[data-days-label]');
-            label.textContent=exitOnWarning?'入场窗口（交易日）':'vix反转持续交易日';
+            label.textContent=exitOnWarning?'入场窗口（交易日）':`${C.RULES.find(r=>r.id===row.dataset.customRule).label}持续交易日`;
             label.classList.toggle('sr-only',!exitOnWarning);
           }
         }
@@ -165,17 +165,24 @@
       // Freeze the submitted settings while input loading or calculation is in progress.
       const inputs=[...form.querySelectorAll('input,select,button')],previous=inputs.map(e=>e.disabled);inputs.forEach(e=>e.disabled=true);
       try{
-        const [panel,rates,vixTermRelease]=await Promise.all([
+        const [panel,rates,vixTermRelease,gfsiSignals]=await Promise.all([
           load(),
           C.usesDgs30(settings)?loadDgs30():null,
           C.usesTriangle(settings)?fetch('./vix-term-release.json',{cache:'no-store'}).then(r=>{
             if(!r.ok)throw new Error('vix反转信号读取失败，请稍后重试。');
             return r.json();
-          }):null
+          }):null,
+          fetch('./gfsi-signals.json',{cache:'no-store'}).then(response=>{
+            if(!response.ok)throw new Error('GFSI 底部信号读取失败，请稍后重试。');
+            return response.json();
+          }).catch(error=>{
+            if(C.usesGfsi(settings))throw error;
+            return null;
+          })
         ]);
         const latest=getLatest();
         const vix=C.usesTriangle(settings)&&C.hasTriangleCoverage(latest.vix,vixTermRelease?.through??panel.meta.end)?latest.vix:vixTermRelease;
-        const source=C.extendInputs(panel,latest.extension,rates,vix,settings);
+        const source=C.extendInputs(panel,latest.extension,rates,vix,settings,gfsiSignals);
         await new Promise(resolve=>setTimeout(resolve,0));
         const result=C.run(source,{
           ...settings,
@@ -183,7 +190,7 @@
           end:source.meta.end
         });
         lastResult=result;
-        frozenInputs=C.extendInputs(panel,null,rates,vixTermRelease,settings);
+        frozenInputs=C.extendInputs(panel,null,rates,vixTermRelease,settings,gfsiSignals);
         let saved=true;
         if(!registered)try{localStorage.setItem(STORAGE,JSON.stringify(result.config));}catch{saved=false;}
         $('#custom-stale').hidden=true;

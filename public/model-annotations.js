@@ -12,6 +12,7 @@
     {id:'blue_soft',label:'空心蓝点',color:'#709db9',group:'fit'},
     {id:'yellow',label:'黄点预警',color:'#c5a459',group:'fit'},
     {id:'ccc_top',label:'见顶预警',color:'#ad7d79',group:'credit'},
+    {id:'gfsi',label:'GFSI',color:'#826998',group:'gfsi'},
     {id:'ccc_bot',label:'见底预警',color:'#6d9b86',group:'credit'},
     {id:'ccc_stress',label:'信用压力',color:'#c3a35f',group:'credit'},
     {id:'ccc_above',label:'高于200日线',color:'#91ab89',group:'credit'},

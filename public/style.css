@@ -99,3 +99,5 @@
 .custom-rules th:nth-child(4){width:20%}
 .custom-duration{display:grid;gap:6px}
 .custom-window-label{display:block;margin-bottom:4px;font-size:10px;white-space:normal}
+
+.annotation-filter-row[hidden]{display:none}

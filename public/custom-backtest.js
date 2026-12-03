@@ -11,8 +11,9 @@
     {id:'ccc_bot',label:'CCC 见底预警',group:'CCC 利差',days:20,priority:40,action:'ignore',value:1},
     {id:'ccc_stress',label:'信用压力（分位≥95）',group:'CCC 利差',state:true,days:1,priority:70,action:'scale',value:.5},
     {id:'ccc_above',label:'利差高于200日线',group:'CCC 利差',state:true,days:1,priority:50,action:'scale',value:.5},
-    // Keep the existing nine signal-mask positions stable.
+    // Published event series follow the existing nine signal-mask positions.
     {id:'triangle',label:'vix反转',group:'最优拟合',days:10,priority:85,action:'scale',value:1,canExitOnWarning:true},
+    {id:'gfsi',label:'GFSI',group:'GFSI 模型',days:10,priority:85,action:'ignore',value:1,canExitOnWarning:true},
   ].map(Object.freeze));
   const ACTIONS=Object.freeze({ignore:'不响应',flat:'清仓至 BIL',long:'指定多头敞口',short:'指定纳指空头',scale:'常态敞口 × 乘数',blue_ladder:'蓝点分批建仓'});
   const copy=x=>JSON.parse(JSON.stringify(x));
@@ -20,17 +21,24 @@
   const number=x=>Number.isFinite(x)?Number(x.toFixed(6)).toString():'—';
   const FINANCING_RATE=.05;
   const DATE=/^\d{4}-\d{2}-\d{2}$/;
-  const TRIANGLE=RULES.at(-1);
-  const BLUE_INDEX=2, TRIANGLE_INDEX=RULES.length-1;
+  const TRIANGLE_INDEX=9, GFSI_INDEX=10, BLUE_INDEX=2;
+  const TRIANGLE=RULES[TRIANGLE_INDEX], GFSI=RULES[GFSI_INDEX];
+  const isBottomRule=id=>id===TRIANGLE.id||id===GFSI.id;
   const WARNING_EXIT_LABEL='任何预警退出';
   const WARNING_EXIT_IDS=new Set(['red','red_ad','yellow','ccc_top','ccc_stress','ccc_above']);
   const LEGACY_TRIANGLE={...TRIANGLE,action:'ignore'};
-  const isVixBottomFishing=rule=>rule?.id===TRIANGLE.id&&rule.action==='scale';
-  const canFinance=rule=>rule?.action==='blue_ladder'||isVixBottomFishing(rule);
+  const isBottomFishing=rule=>isBottomRule(rule?.id)&&rule.action==='scale';
+  const canFinance=rule=>rule?.action==='blue_ladder'||isBottomFishing(rule);
   const limitRuleExposure=(rule,exposure)=>canFinance(rule)?exposure:Math.max(-3,Math.min(3,exposure));
-  const actionLabel=(id,action)=>isVixBottomFishing({id,action})?'抄底仓位（常态底层 n 倍）':ACTIONS[action];
-  const ruleValueMax=(id,action)=>id===TRIANGLE.id&&['scale','flat','ignore'].includes(action)?10:3;
+  const actionLabel=(id,action)=>isBottomFishing({id,action})?'抄底仓位（常态底层 n 倍）':ACTIONS[action];
+  const ruleValueMax=(id,action)=>isBottomRule(id)&&['scale','flat','ignore'].includes(action)?10:3;
   const usesTriangle=cfg=>cfg.rules?.some(r=>r.id===TRIANGLE.id&&r.action!=='ignore')===true;
+  const usesGfsi=cfg=>cfg.rules?.some(r=>r.id===GFSI.id&&r.action!=='ignore')===true;
+  function hasGfsiCoverage(series,end){
+    return /^[0-9a-f]{40}$/.test(series?.sourceRevision||'')&&DATE.test(series.through||'')&&series.through>=end&&
+      series.events&&typeof series.events==='object'&&!Array.isArray(series.events)&&
+      Object.entries(series.events).every(([day,flag])=>DATE.test(day)&&day<=series.through&&flag===true);
+  }
   function hasTriangleCoverage(series,end){
     return DATE.test(series?.through||'')&&series.through>=end&&series.events&&
       typeof series.events==='object'&&!Array.isArray(series.events)&&
@@ -90,7 +98,7 @@
     if(!Array.isArray(c.rules)||c.rules.some(r=>!r)||new Set(c.rules.map(r=>r.id)).size!==c.rules.length||
       c.rules.some(r=>!RULES.some(known=>known.id===r.id)))throw new Error('每个预警须有且仅有一条设置。');
     c.rules=RULES.map(r=>{
-      const rule=c.rules.find(x=>x.id===r.id)??(r===TRIANGLE?LEGACY_TRIANGLE:null);if(!rule||!Object.hasOwn(ACTIONS,rule.action))throw new Error(`${r.label}操作无效。`);
+      const rule=c.rules.find(x=>x.id===r.id)??(r===TRIANGLE?LEGACY_TRIANGLE:r===GFSI?GFSI:null);if(!rule||!Object.hasOwn(ACTIONS,rule.action))throw new Error(`${r.label}操作无效。`);
       if(rule.action==='blue_ladder'&&r.id!=='blue')throw new Error('分批建仓只适用于实心蓝点。');
       if(rule.action==='blue_ladder'){if(typeof rule.value!=='number'||!Number.isFinite(rule.value)||rule.value<0)throw new Error('蓝点 x 须为非负有限数，不设人为上限。');}
       else bound(rule.value,0,ruleValueMax(r.id,rule.action),r.label+(rule.action==='scale'?'乘数':'敞口'));
@@ -115,7 +123,9 @@
       }
       return{id:r.id,action:rule.action,value:rule.value,...(r.conditional?{unlock}:{days:rule.action==='blue_ladder'?40:rule.days}),...(rule.exitOnWarning?{exitOnWarning:true}:{}),priority:rule.priority,...(r.id==='ccc_top'?{stackWithCredit}:{}),...(r.id==='blue'?{steps,onlyIfNotLower,asset}:{})};
     });
-    if(data&&usesTriangle(c)&&!hasTriangleCoverage(data.vixTermRelease,data.signalThrough&&data.signalThrough<c.end?data.signalThrough:c.end))throw new Error('vix反转信号未覆盖所选回测结束日。');
+    const signalEnd=data?.signalThrough&&data.signalThrough<c.end?data.signalThrough:c.end;
+    if(data&&usesTriangle(c)&&!hasTriangleCoverage(data.vixTermRelease,signalEnd))throw new Error('vix反转信号未覆盖所选回测结束日。');
+    if(data&&usesGfsi(c)&&!hasGfsiCoverage(data.gfsiSignals,signalEnd))throw new Error('GFSI 底部信号未覆盖所选回测结束日。');
     const method=c.momentum?.method;
     if(method!==undefined&&(typeof method!=='string'||!Object.hasOwn(MOMENTUM_METHODS,method)))throw new Error('动量选品方法无效。');
     if(usesMomentum(c)||c.momentum===undefined||method!==undefined)c.momentum=momentumDefaults(method);
@@ -125,8 +135,9 @@
     const drawdownGate=cfg.drawdownGateEnabled?advanceDrawdownGate(data,t,last):null;
     const mask=data.signals[t];
     RULES.forEach((r,i)=>{
-      const triggered=r===TRIANGLE
-        ? cfg.rules[i].action!=='ignore'&&Object.hasOwn(data.vixTermRelease?.events??{},data.dates[t])
+      const eventSeries=r===TRIANGLE?data.vixTermRelease:data.gfsiSignals;
+      const triggered=isBottomRule(r.id)
+        ? cfg.rules[i].action!=='ignore'&&Object.hasOwn(eventSeries?.events??{},data.dates[t])
         : mask&(1<<i);
       if(triggered)last[i]=t;
     });
@@ -145,14 +156,17 @@
     }
     const yellowLock={locked:memory.locked,triggerDate:memory.triggerIndex===null?null:data.dates[memory.triggerIndex],releaseDate:memory.releaseIndex===null?null:data.dates[memory.releaseIndex],releaseReason:memory.releaseReason,tdc:finite(tdc)?tdc:null,qqqDrawdown52:finite(dd52)?dd52:null,unlock:{...unlock}};
     const blueExit=cfg.rules[BLUE_INDEX].exitOnWarning&&cfg.rules[BLUE_INDEX].action!=='ignore';
-    const triangleExit=cfg.rules[TRIANGLE_INDEX].exitOnWarning&&cfg.rules[TRIANGLE_INDEX].action!=='ignore';
-    const exit=blueExit||triangleExit?(last.warningExit??={blueReset:-1,blueCount:0,triangleReset:-1,triangleHeld:false}):null;
+    const bottomExits=[cfg.rules[TRIANGLE_INDEX],cfg.rules[GFSI_INDEX]].filter(rule=>rule.exitOnWarning&&rule.action!=='ignore');
+    const exit=blueExit||bottomExits.length?(last.warningExit??={blueReset:-1,blueCount:0,bottom:{}}):null;
+    for(const rule of bottomExits)exit.bottom[rule.id]??={reset:-1,held:false};
     let active=RULES.map((r,i)=>{
       const rule=cfg.rules[i];
       let enabled=r.conditional?memory.locked:r.state?!!(mask&(1<<i)):t-last[i]<(rule.action==='blue_ladder'?40:rule.days);
       if(i===BLUE_INDEX&&blueExit)enabled=last[i]>exit.blueReset;
-      if(i===TRIANGLE_INDEX&&triangleExit)enabled=last[i]>exit.triangleReset&&(enabled||exit.triangleHeld);
-      return {...rule,label:r.label,index:r===TRIANGLE?2.5:i,sourceIndex:last[i],state:!!r.state,active:enabled};
+      const bottomExit=exit?.bottom[r.id];
+      if(bottomExit)enabled=last[i]>bottomExit.reset&&(enabled||bottomExit.held);
+      const index=r===TRIANGLE?2.5:r===GFSI?2.6:i;
+      return {...rule,label:r.label,index,sourceIndex:last[i],state:!!r.state,active:enabled};
     }).filter(r=>r.active&&r.action!=='ignore').sort((a,b)=>b.priority-a.priority||a.index-b.index);
     const blueAsset=cfg.rules[2].asset??'inherit';
     const momentum=usesMomentum(cfg)?momentumChoice(data,t,last,cfg.momentum?.method):null;
@@ -167,20 +181,22 @@
           exit.blueReset=t;
           exit.blueCount=0;
         }
-        if(triangleExit){
-          const triangle=active.find(rule=>rule.id==='triangle');
-          const opening=triangle&&(!isVixBottomFishing(triangle)||(!drawdownGate?.active&&
-            (!cfg.cccStressBlueLimitEnabled||stressBlueLimit(data,t,defaultAsset,triangle.value).exposure===triangle.value)));
-          if(exit.triangleHeld||opening){
-            stopped.push('triangle');
-            exit.triangleHeld=false;
-            exit.triangleReset=t;
+        for(const {id} of bottomExits){
+          const rule=active.find(candidate=>candidate.id===id), memory=exit.bottom[id];
+          const opening=rule&&(!isBottomFishing(rule)||(!drawdownGate?.active&&
+            (!cfg.cccStressBlueLimitEnabled||stressBlueLimit(data,t,defaultAsset,rule.value).exposure===rule.value)));
+          if(memory.held||opening){
+            stopped.push(id);
+            memory.held=false;
+            memory.reset=t;
           }
         }
         if(stopped.length){
           const labels=stopped.map(id=>RULES.find(r=>r.id===id).label).join('、');
           warningExit={rules:stopped,reason:`${WARNING_EXIT_LABEL}：${warnings.map(r=>r.label).join('、')}触发，结束${labels}仓位，按当日有效防守规则或常态调仓。`};
-          active=active.filter(rule=>rule.id!=='blue'&&rule.id!=='triangle');
+          const legacyExit=stopped.includes('blue')||stopped.includes(TRIANGLE.id);
+          active=active.filter(rule=>!stopped.includes(rule.id)&&
+            !(legacyExit&&(rule.id==='blue'||rule.id===TRIANGLE.id)));
         }
       }else if(blueExit&&(mask&(1<<BLUE_INDEX)))exit.blueCount++;
     }
@@ -203,14 +219,14 @@
       if(stackApplies(rule))return creditStack.target;
       if(!rule)return cfg.baseExposure;
       if(rule.action==='flat')return 0;
-      if(rule.action==='long'||isVixBottomFishing(rule))return rule.value;
+      if(rule.action==='long'||isBottomFishing(rule))return rule.value;
       if(rule.action==='short')return -rule.value;
       if(rule.action==='blue_ladder')return blueLadder.target;
       return cfg.baseExposure*rule.value;
     }
     const bearGate=cfg.bearGateEnabled?((cfg.bearGateMethod??'ma200')==='ensemble'?bearGateEnsemble(data,t):bearGate200(data,t)):null;
     // The bear gate applies to ordinary long exposure. Bottom-fishing entries bypass it.
-    const gateApplies=r=>bearGate?.active&&r?.id!=='yellow'&&r?.id!=='blue'&&r?.id!==TRIANGLE.id&&rawRuleExposure(r)>0;
+    const gateApplies=r=>bearGate?.active&&r?.id!=='yellow'&&r?.id!=='blue'&&!isBottomRule(r?.id)&&rawRuleExposure(r)>0;
     const beforeBrake=r=>gateApplies(r)?rawRuleExposure(r)*bearGate.multiplier:rawRuleExposure(r);
     const brakeApplies=r=>drawdownGate?.active&&r?.id!=='yellow'&&r?.id!=='blue'&&beforeBrake(r)>0;
     const ruleExposure=r=>brakeApplies(r)?Math.min(3,beforeBrake(r))*.5:beforeBrake(r);
@@ -225,12 +241,12 @@
       blueComparison={enabled:blue.onlyIfNotLower!==false,blueExposure,baselineExposure,baselineState:bearGate?.baselineGated?'熊市闸门后的'+(stackApplies(baseline)?stackLabel:baseline?.label||'常态'):stackApplies(baseline)?stackLabel:baseline?.label||'常态',baselineRule:baseline?.id||null,eligible,selected:false};
     }
     const applicable=active.filter(r=>!(r===blue&&blueComparison?.enabled&&!blueComparison.eligible));
-    const winner=applicable[0],vixBottomFishing=isVixBottomFishing(winner);
+    const winner=applicable[0],bottomFishing=isBottomFishing(winner);
     if(bearGate)bearGate.applied=!!gateApplies(winner);
     if(drawdownGate)drawdownGate.applied=!!brakeApplies(winner);
     if(creditStack)creditStack.selected=!!stackApplies(winner);
     let state=bearGate?.applied&&bearGate.multiplier===0?'熊市闸门':creditStack?.selected?stackLabel:winner?.label||'常态';
-    if(vixBottomFishing)state+=' · 抄底仓位';
+    if(bottomFishing)state+=' · 抄底仓位';
     if(bearGate?.applied&&bearGate.multiplier>0)state+=' · 熊市闸门×'+Number(bearGate.multiplier.toFixed(2));
     if(drawdownGate?.applied)state+=' · 回撤闸';
     if(blueLadder){blueLadder.selected=winner===ladder;if(blueLadder.selected)selection=ladderAsset;}
@@ -251,17 +267,18 @@
     const limited=Math.abs(originalExposure-requested)>1e-9*Math.max(1,Math.abs(requested));
     const cccStressBlueLimit=cfg.cccStressBlueLimitEnabled?stressBlueLimit(data,t,defaultAsset,originalExposure):null;
     const exposure=cccStressBlueLimit?.exposure??originalExposure;
-    if(triangleExit&&winner?.id==='triangle'&&(!vixBottomFishing||Math.abs(exposure-winner.value)<1e-9))exit.triangleHeld=true;
+    const winnerExit=exit?.bottom[winner?.id];
+    if(winnerExit&&(!bottomFishing||Math.abs(exposure-winner.value)<1e-9))winnerExit.held=true;
     if(cccStressBlueLimit?.applied){
       const ratio=exposure/originalExposure;
       for(let j=0;j<weights.length;j++)if(j!==bil)weights[j]*=ratio;
       weights[bil]=1-sum(weights.filter((_,j)=>j!==bil));
       state+=' · CCC压力位蓝点限制';
     }
-    const action=vixBottomFishing
+    const action=bottomFishing
       ? `${winner.label}：抄底仓位，${selection} ${number(winner.value)} 倍底层敞口`
       : winner?`${winner.label}：${ACTIONS[winner.action]}${!['flat','ignore'].includes(winner.action)?' '+number(winner.value)+(winner.action==='scale'?'':'×'):''}`:`常态：${selection} ${number(cfg.baseExposure)}×`;
-    const duration=winner?.id==='yellow'?'锁定至解锁条件满足，不按天数到期':winner?.state?'条件保持时生效':winner?.exitOnWarning&&(winner.id==='blue'||exit.triangleHeld)?`信号日 ${data.dates[winner.sourceIndex]}，${WARNING_EXIT_LABEL}`:winner?`信号日 ${data.dates[winner.sourceIndex]}，有效 ${winner.days} 个交易日（含信号日）`:'';
+    const duration=winner?.id==='yellow'?'锁定至解锁条件满足，不按天数到期':winner?.state?'条件保持时生效':winner?.exitOnWarning&&(winner.id==='blue'||winnerExit?.held)?`信号日 ${data.dates[winner.sourceIndex]}，${WARNING_EXIT_LABEL}`:winner?`信号日 ${data.dates[winner.sourceIndex]}，有效 ${winner.days} 个交易日（含信号日）`:'';
     const reasons=[winner?`${action}。${duration}；优先级 ${winner.priority}。`:`当前无已启用的预警规则生效，按常态 ${selection} ${number(cfg.baseExposure)} 倍配置。`];
     if(bearGate?.method==='ensemble'){
       const b=bearGate,f=b.families;
@@ -272,7 +289,7 @@
       const status=!b.ready?`可用 ${b.count} 个复权收盘数据，须完整221个交易日以比较当前200日均线与21个交易日前均线；当前不触发。`:`QQQ收盘 / 200日均线 = ${number(b.priceToMA*100)}%；当前均线 / 21个交易日前均线 = ${number(b.maToPastMA*100)}%。${b.active?'两项均低于100%，闸门条件命中。':'未同时低于100%，闸门未触发。'}`;
       reasons.unshift(`熊市闸门（同拟合·进取）：${status}${b.active?` 常态多头乘数为0；比较基准 ${number(b.baselineBefore)}× → ${number(b.baselineAfter)}×。${b.applied?'本次常态多头归零，余款持有BIL。':'本次采用独立配置或原目标已非多头。'}`:''} 黄点锁仓配置与空头配置保留；蓝点抄底仍按敞口比较及自定义优先级执行。次一交易日收盘成交；任一熊市条件不再满足即解除，其他规则状态继续更新。`);
     }
-    if(vixBottomFishing)reasons.push('抄底仓位首次生效时，次一交易日收盘一次性调整至目标。熊市闸门跳过该仓位。');
+    if(bottomFishing)reasons.push('抄底仓位首次生效时，次一交易日收盘一次性调整至目标。熊市闸门跳过该仓位。');
     if(creditStack){
       const c=creditStack;
       const explanation=`CCC见顶累乘${c.selected?'生效':'候选（本次未采用）'}：常态敞口 ${number(cfg.baseExposure)} × 见顶乘数 ${number(c.topMultiplier)} × ${c.creditLabel}乘数 ${number(c.creditMultiplier)} = ${number(c.target)}× 底层敞口。见顶信号日 ${c.topSignalDate}，有效 ${c.days} 个交易日（含信号日）；信用状态按当日条件。信用压力与高于200日线同时生效时只选优先级最高的一条，同级按表格顺序；组合以两条规则中较高的优先级 ${c.priority} 与其他规则比较。`;
@@ -302,10 +319,12 @@
       reasons.push(`CCC压力位蓝点限制：${c.active?'CCC极端压力（252日分位≥95）成立':'CCC极端压力未成立，本层不限制'}；监测当日默认标的（常态底层）${c.monitorAsset} 的10日年化实现波动率 ${vol}（复权日收益样本标准差 × √252，含信号日）。${c.active&&c.ready?`多头上限 min(3, 50% / ${vol}) = ${number(c.cap)}×；本层前目标 ${number(c.originalExposure)}× → 最终目标 ${number(c.exposure)}×。${c.applied?'已限制最终多头，蓝点优先级也不能越过此上限。':'原目标无需降低。'}`:''} 压力解除即撤除此上限，目标回到其他规则结果，不等待账户净值修复；实际成交仍按次一交易日收盘及再平衡带执行。`);
     }
     const finalWeight=tool?weights[tool.index]:0;
-    if(finalWeight>1)reasons.push(`${vixBottomFishing?'vix反转':'蓝点'}融资持有：${tool.symbol}目标资金权重 ${number(finalWeight*100)}%，超出自有资金的 ${number((finalWeight-1)*100)}% 记为融资负债；年利率固定5%，按实际日历天数/365计息，利息计入负债。`);
+    if(finalWeight>1)reasons.push(`${bottomFishing?winner.label:'蓝点'}融资持有：${tool.symbol}目标资金权重 ${number(finalWeight*100)}%，超出自有资金的 ${number((finalWeight-1)*100)}% 记为融资负债；年利率固定5%，按实际日历天数/365计息，利息计入负债。`);
     if(tool?.synthetic)reasons.push(`${tool.symbol} 为研究合成序列，不是当时已上市ETF。`);
     if(drawdownGate)last.drawdownGate.prevWeights=weights.map((w,j)=>j===bil?0:w);
-    const vixReversalSignalDate=vixBottomFishing&&exposure>0?data.dates[winner.sourceIndex]:null;
+    const bottomSignalDate=bottomFishing&&exposure>0?data.dates[winner.sourceIndex]:null;
+    const vixReversalSignalDate=winner?.id===TRIANGLE.id?bottomSignalDate:null;
+    const gfsiSignalDate=winner?.id===GFSI.id?bottomSignalDate:null;
     let allocationBreakdown;
     if(explain){
       const steps=[];
@@ -316,7 +335,7 @@
       }
       function operationFor(rule){
         if(rule.action==='flat')return {kind:'multiply',value:0};
-        if(isVixBottomFishing(rule)||rule.action==='long'||rule.action==='short'){
+        if(isBottomFishing(rule)||rule.action==='long'||rule.action==='short'){
           return {kind:'target',value:rule.action==='short'?-rule.value:rule.value};
         }
         if(rule.action==='blue_ladder'){
@@ -351,13 +370,13 @@
       }));
       allocationBreakdown={baseExposure:cfg.baseExposure,steps,skipped};
     }
-    return{weights,exposure,vixReversalSignalDate,drawdownGate,desired:requested,selection,momentum,blueLadder,blueComparison,creditStack,bearGate,cccStressBlueLimit,yellowLock,winner:winner?.id||null,activeRules:active.map(rule=>rule.id),state,reasons,limited,synthetic:!!tool?.synthetic,...(warningExit?{warningExit}:{}),...(allocationBreakdown?{allocationBreakdown}:{})};
+    return{weights,exposure,vixReversalSignalDate,gfsiSignalDate,drawdownGate,desired:requested,selection,momentum,blueLadder,blueComparison,creditStack,bearGate,cccStressBlueLimit,yellowLock,winner:winner?.id||null,activeRules:active.map(rule=>rule.id),state,reasons,limited,synthetic:!!tool?.synthetic,...(warningExit?{warningExit}:{}),...(allocationBreakdown?{allocationBreakdown}:{})};
   }
   function publishedTarget(data,t,target,configVersion){
-    const {selection,state,reasons,allocationBreakdown,vixReversalSignalDate}=target;
+    const {selection,state,reasons,allocationBreakdown,vixReversalSignalDate,gfsiSignalDate}=target;
     return {configVersion,signalDate:data.dates[t],
       weights:Object.fromEntries(data.symbols.flatMap((s,i)=>target.weights[i]===0?[]:[[s.symbol,target.weights[i]]])),
-      selection,state,reasons,allocationBreakdown,...(vixReversalSignalDate?{vixReversalSignalDate}:{})};
+      selection,state,reasons,allocationBreakdown,...(vixReversalSignalDate?{vixReversalSignalDate}:{}),...(gfsiSignalDate?{gfsiSignalDate}:{})};
   }
   function advanceDrawdownGate(data,t,last){
     const m=last.drawdownGate||(last.drawdownGate={nav:1,peak:1,active:false,prevWeights:null,triggerDate:null,releaseDate:null});
@@ -521,13 +540,17 @@
     if(max.value<0){const recovered=history.find(p=>p.date>=max.troughDate&&p.nav>=max.peakNav);max.recoveryDate=recovered?.date||null;}else max.recoveryDate=max.troughDate;
     return{cagr:(history.at(-1).nav/history[0].nav)**(1/years)-1,mdd:max.value,sharpe:vol>0?mean*252/vol:null,vol,mult:history.at(-1).nav/history[0].nav,turn_yr:sum(turnover.slice(1))/years,drawdown:max};
   }
-  function extendInputs(panel,extension,rates,vixTermRelease,config){
-    const source={...panel,vixTermRelease,...(rates?{dgs30:{...rates.yieldsBp},meta:{...panel.meta,dgs30CSVHash:rates.csvSHA256}}:{})};
+  function extendInputs(panel,extension,rates,vixTermRelease,config,gfsiSignals=panel.gfsiSignals){
+    const source={...panel,vixTermRelease,gfsiSignals,...(rates?{dgs30:{...rates.yieldsBp},meta:{...panel.meta,dgs30CSVHash:rates.csvSHA256}}:{})};
     if(extension?.inputHash!==panel.meta.inputHash||extension.baseEnd!==panel.meta.end||!extension.rows?.length)return source;
     let signalThrough=extension.signalThrough;
     if(usesTriangle(config)&&!hasTriangleCoverage(vixTermRelease,signalThrough)){
       if(!hasTriangleCoverage(vixTermRelease,panel.meta.end))return source;
       signalThrough=vixTermRelease.through;
+    }
+    if(usesGfsi(config)&&!hasGfsiCoverage(gfsiSignals,signalThrough)){
+      if(!hasGfsiCoverage(gfsiSignals,panel.meta.end))return source;
+      signalThrough=gfsiSignals.through;
     }
     const rows=extension.rows;
     return {...source,signalThrough,
@@ -546,7 +569,7 @@
     };
   }
   function run(data,input){
-    if(data?.schemaVersion!==1||!Array.isArray(data.dates)||!data.symbols?.some(s=>s.symbol==='BIL')||RULES.some((r,i)=>r!==TRIANGLE&&data.signalTypes?.[i]!==r.id))throw new Error('自定义回测数据不完整，请刷新重试。');
+    if(data?.schemaVersion!==1||!Array.isArray(data.dates)||!data.symbols?.some(s=>s.symbol==='BIL')||RULES.some((r,i)=>!isBottomRule(r.id)&&data.signalTypes?.[i]!==r.id))throw new Error('自定义回测数据不完整，请刷新重试。');
     const cfg=validate(input,data),start=data.dates.findIndex(d=>d>=cfg.start),end=data.dates.findLastIndex(d=>d<=cfg.end);
     if(start<1||end<=start)throw new Error('所选日期内至少需要两个交易日。');
     if(cfg.rules[4].action!=='ignore'&&(cfg.rules[4].unlock.tdcEnabled||cfg.rules[4].unlock.priceEnabled)&&(!data.yellowContext||data.yellowContext.tdc?.length!==data.dates.length||data.yellowContext.qqqDrawdown52?.length!==data.dates.length))throw new Error('缺少黄点条件解锁的TDC或QQQ修复历史，请刷新页面重试。');
@@ -568,15 +591,15 @@
       const before=h.map(v=>v/nav),delta=target.weights.map((v,j)=>Math.abs(v-before[j]));
       const reasons=target.reasons.slice();
       const previousTarget=targets[targetIndex(Math.max(0,t-2))];
-      const enterVixPosition=target.vixReversalSignalDate&&
-        target.vixReversalSignalDate!==previousTarget.vixReversalSignalDate&&delta.some(d=>d>1e-9);
-      if(t>start&&(enterVixPosition||Math.max(...delta)>cfg.band+1e-12||target.weights.some((v,j)=>(v>1e-9)!==(before[j]>1e-9)))){
+      const enterBottomPosition=['vixReversalSignalDate','gfsiSignalDate']
+        .some(key=>target[key]&&target[key]!==previousTarget[key])&&delta.some(d=>d>1e-9);
+      if(t>start&&(enterBottomPosition||Math.max(...delta)>cfg.band+1e-12||target.weights.some((v,j)=>(v>1e-9)!==(before[j]>1e-9)))){
         const cost=sum(delta.map((d,j)=>d*(j===bil&&(before[bil]<0||target.weights[bil]<0)?0:data.costs[t][j])*cfg.costMultiplier));
         if(!Number.isFinite(cost)||cost>=1)throw new Error(`${date} 交易成本导致资产耗尽或数值溢出，回测终止。`);
         costPaid+=nav*cost;nav*=1-cost;h=target.weights.map(v=>v*nav);rebalanced=true;turn=sum(delta)/2;rebalanceDays++;
       }
       const weights=h.map(v=>v/nav),exposure=sum(weights.map((w,j)=>w*data.symbols[j].leverage));
-      const rebalanceOnly=!enterVixPosition&&target.weights.every((w,j)=>Math.abs(w-previousTarget.weights[j])<=1e-9);
+      const rebalanceOnly=!enterBottomPosition&&target.weights.every((w,j)=>Math.abs(w-previousTarget.weights[j])<=1e-9);
       if(rebalanced){
         const beforeExposure=sum(before.map((w,j)=>w*data.symbols[j].leverage));
         data.symbols.forEach((s,j)=>{
@@ -597,12 +620,13 @@
       if(t===start)reasons.push('窗口首日收盘继承前一交易日目标，净值从1起算；首日不虚构成交，下一交易日起计收益和成本。');
       if(rebalanced&&rebalanceOnly)reasons.push(`目标不变，实际资金权重偏离超过 ${number(cfg.band*100)} 个百分点，按自定义再平衡带调仓。`);
       points[date]={signalDate:data.dates[targetIndex(t-1)],state:target.state,selection:target.selection,holdings:weights.flatMap((w,j)=>j!==bil&&w>1e-9?[[data.symbols[j].symbol,w]]:[]),cash:weights[bil],exposure,targetHoldings:target.weights.flatMap((w,j)=>j!==bil&&w>1e-9?[[data.symbols[j].symbol,w]]:[]),targetCash:target.weights[bil],targetExposure:target.exposure,rebalanced,reasons,nav,benchmarkNav,band:cfg.band,rebalanceOnly,momentum:target.momentum,blueLadder:target.blueLadder,blueComparison:target.blueComparison,creditStack:target.creditStack,bearGate:target.bearGate,drawdownGate:target.drawdownGate,cccStressBlueLimit:target.cccStressBlueLimit,yellowLock:target.yellowLock,financingInterest,financingAnnualRate:FINANCING_RATE,
-        winningRule:target.winner,activeRules:target.activeRules,vixReversalSignalDate:target.vixReversalSignalDate,...(target.warningExit?{warningExit:target.warningExit}:{})};
+        winningRule:target.winner,activeRules:target.activeRules,vixReversalSignalDate:target.vixReversalSignalDate,...(target.gfsiSignalDate?{gfsiSignalDate:target.gfsiSignalDate}:{}),...(target.warningExit?{warningExit:target.warningExit}:{})};
       history.push({date,nav});benchmark.push({date,nav:benchmarkNav});turnover.push(turn);
     }
     const metrics=stats(history,turnover),benchmarkMetrics=stats(benchmark,turnover.map(()=>0));
-    return{config:cfg,range:{start:data.dates[start],end:data.dates[end]},history,benchmark,metrics,benchmarkMetrics,details:{points,trades},audit:{inputHash:data.meta.inputHash,...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),days:history.length,bearGateDays,bearGateAppliedDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
+    return{config:cfg,range:{start:data.dates[start],end:data.dates[end]},history,benchmark,metrics,benchmarkMetrics,gfsiDates:hasGfsiCoverage(data.gfsiSignals,cfg.start)
+      ?data.dates.slice(start,end+1).filter(date=>Object.hasOwn(data.gfsiSignals.events,date)):[],details:{points,trades},audit:{inputHash:data.meta.inputHash,...(usesGfsi(cfg)?{gfsiSignalDates:Object.keys(data.gfsiSignals.events).filter(date=>date<=cfg.end).sort()}:{}),...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),days:history.length,bearGateDays,bearGateAppliedDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
   }
   function readings(data){return Object.fromEntries(data.dates.flatMap((d,i)=>{const v=data.readings[i],mask=data.signals[i];return v?[[d,{temperature:v[0],tdc:v[1],creditSpread:v[2],creditMA200:v[3],creditPercentile:v[4],creditSourceDate:v[5],creditStress:!!(mask&(1<<7)),creditAbove:!!(mask&(1<<8))}]]:[];}));}
-  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,resolveTarget,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
+  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,usesGfsi,hasGfsiCoverage,isBottomRule,resolveTarget,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
 })(typeof window!=='undefined'?window:globalThis);

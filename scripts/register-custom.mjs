@@ -47,9 +47,10 @@ const source=await readFile(args.settings),document=JSON.parse(source),panel=awa
 if(document.inputHash!==panel.meta.inputHash)throw new Error('设置导出的研究输入哈希与本站不一致。');
 const config=await read('tracking/config.json'),previous=await read('tracking/state.json');
 if(C.usesTriangle(document.config)||C.usesTriangle(config.custom))panel.vixTermRelease=await read('public/vix-term-release.json');
+if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))panel.gfsiSignals=await read('public/gfsi-signals.json');
 const validated=C.validate({...document.config,name:args.name},panel);
-const hasTriangleRule=document.config.rules.some(r=>r.id==='triangle');
-const custom=hasTriangleRule?validated:{...validated,rules:validated.rules.filter(r=>r.id!=='triangle')};
+const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
+const custom={...validated,rules:validated.rules.filter(rule=>!C.isBottomRule(rule.id)||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
 if(C.usesDgs30(custom)){
   const rates=await read('public/dgs30.json');
@@ -59,6 +60,9 @@ if(C.usesDgs30(custom)){
 }
 if(!isDeepStrictEqual(sourceCopy,custom))throw new Error('文件参数未完整保留。');
 const backtest=C.run(panel,custom);
+if(C.usesGfsi(custom)&&!isDeepStrictEqual(document.audit?.gfsiSignalDates,backtest.audit.gfsiSignalDates)){
+  throw new Error('GFSI 底部信号记录已更新，请重新生成回测并下载设置。');
+}
 for(const key of ['cagr','mdd','mult','sharpe','turn_yr'])if(document.metrics?.[key]!==undefined&&Math.abs(backtest.metrics[key]-document.metrics[key])>1e-9)throw new Error('文件回测指标未复现 '+key);
 const previousCustom=C.validate({...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)},panel);
 const result=registerCustomVersion(previous,config,custom,{id:args.id,startDate:args.start,registeredAt:args.at,sourceSettingsFile:basename(args.settings),sourceSettingsSHA256:createHash('sha256').update(source).digest('hex'),previousCustom});
@@ -97,6 +101,7 @@ if(args['replay-previous']==='true'){
   result.state.configHash=result.audit.nextConfigHash=configDigest(result.config);
 }
 result.state=queueTargets(result.state,{[args.id]:latest},args.at);
+if(C.usesGfsi(custom))result.audit.gfsiSignalDates=backtest.audit.gfsiSignalDates;
 result.audit.inputHash=document.inputHash;result.audit.backtestMetricsVerified=true;result.audit.initialTarget=result.state.strategies.find(s=>s.id===args.id).pending;
 await mkdir('tracking/registrations',{recursive:true});await save('tracking/registrations/'+args.id+'.json',result.audit);await save('tracking/config.json',result.config);await save('tracking/state.json',result.state);await save('public/forward.json',publicLedger(result.state,result.state.lastCheck));
 console.log(JSON.stringify({id:args.id,name:custom.name,startDate:args.start,registeredAt:args.at,configVersion:configDigest(custom),previousPointsPreserved:result.audit.previousPointsCount,initialSignal:result.audit.initialTarget.signalDate,initialWeights:result.audit.initialTarget.weights,backtestMetricsVerified:true}));

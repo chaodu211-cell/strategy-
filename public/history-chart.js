@@ -73,7 +73,7 @@
     return {dates:[...daily.dates,...dates],nav:[...original.nav,...tail.nav],benchmark:[...daily.benchmark,...extension.benchmark],
       detail:{...detail,points:{...detail.points,...tail.points},trades:[...detail.trades,...tail.trades]},signalThrough:extension.signalThrough};
   }
-  const customRuleLabels={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',blue_soft:'空心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_bot:'CCC 见底预警',ccc_stress:'信用压力（分位≥95）',ccc_above:'利差高于200日线',triangle:'vix反转'};
+  const customRuleLabels={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',blue_soft:'空心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_bot:'CCC 见底预警',ccc_stress:'信用压力（分位≥95）',ccc_above:'利差高于200日线',triangle:'vix反转',gfsi:'GFSI'};
   function customReasons(detail, config) {
     const n=value=>Number.isFinite(value)?String(Number(value.toFixed(2))):'—';
     const x=value=>`${n(value)}倍`,p=value=>`${n(value*100)}%`;
@@ -85,7 +85,7 @@
     else if(ladder?.selected)reasons.push(`蓝点分批：${ladder.asset}，已建 ${Math.min(ladder.count,ladder.steps)}/${ladder.steps} 份，原目标 ${x(ladder.target)}。`);
     else if(credit?.selected)reasons.push(`CCC见顶 × ${credit.creditLabel}：常态敞口 × ${n(credit.combinedMultiplier)}。`);
     else if(rule){
-      const scale=rule.id==='triangle'
+      const scale=['triangle','gfsi'].includes(rule.id)
         ?`抄底仓位 ${detail.selection} ${x(rule.value)}底层敞口，熊市闸门跳过该仓位`
         :`常态敞口 × ${n(rule.value)}`;
       const action={flat:'清仓至BIL',long:`原多头目标 ${x(rule.value)}`,short:`做空目标 ${x(rule.value)}`,scale,blue_ladder:'分批建仓'}[rule.action]||'按当前配置';
@@ -133,8 +133,8 @@
       const window=oldRule==='blue'&&config.rules?.find(rule=>rule.id===oldRule)?.action==='blue_ladder'?'40 日滚动窗口':'有效期';
       reasons.push(oldRule==='ccc_stress'||oldRule==='ccc_above'?`${label}条件退出。`:`${label}的${window}结束。`);
     }
-    if(detail.vixReversalSignalDate&&detail.vixReversalSignalDate!==previous.vixReversalSignalDate){
-      reasons.push(`vix反转信号于 ${detail.vixReversalSignalDate} 生效，一次性调整至抄底目标。`);
+    for(const [key,label] of [['vixReversalSignalDate','vix反转'],['gfsiSignalDate','GFSI']]){
+      if(detail[key]&&detail[key]!==previous[key])reasons.push(`${label}信号于 ${detail[key]} 生效，一次性调整至抄底目标。`);
     }
     const oldLadder=previous.blueLadder,ladder=detail.blueLadder;
     if(oldLadder?.selected&&ladder?.selected&&oldLadder.target!==ladder.target&&oldLadder.count!==ladder.count){

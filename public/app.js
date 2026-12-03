@@ -200,13 +200,14 @@ function loadHistoryDetails() {
 function renderAnnotationControls(collection) {
   const container=$('#annotation-filter-groups');
   if(!container.dataset.ready){
-    const groups=[['trade','仓位变化'],['fit','最优拟合'],['credit','信用风险']];
+    const groups=[['trade','仓位变化'],['fit','最优拟合'],['credit','信用风险'],['gfsi','GFSI']];
     const icons={buy:'▲',sell:'▼',add:'⊕',reduce:'⊖',red:'●',red_ad:'○',blue:'●',blue_soft:'○',yellow:'◆',ccc_top:'警',ccc_bot:'缓',ccc_stress:'高',ccc_above:'偏'};
-    container.innerHTML=groups.map(([group,label])=>`<div class="annotation-filter-row"><span class="annotation-group-label">${label}</span><div>${ModelAnnotations.TYPES.filter(t=>t.group===group).map(t=>`<label class="annotation-filter" style="--annotation-color:${t.color}"><input type="checkbox" data-annotation-filter="${t.id}" checked><i aria-hidden="true">${icons[t.id]||'●'}</i><span>${escapeHTML(t.label)}</span><small data-annotation-count="${t.id}">—</small></label>`).join('')}</div></div>`).join('');
+    container.innerHTML=groups.map(([group,label])=>`<div class="annotation-filter-row" data-annotation-group="${group}"><span class="annotation-group-label">${label}</span><div>${ModelAnnotations.TYPES.filter(t=>t.group===group).map(t=>`<label class="annotation-filter" style="--annotation-color:${t.color}"><input type="checkbox" data-annotation-filter="${t.id}" checked><i aria-hidden="true">${icons[t.id]||'●'}</i><span>${escapeHTML(t.label)}</span><small data-annotation-count="${t.id}">—</small></label>`).join('')}</div></div>`).join('');
     container.dataset.ready='true';
   }
+  $('[data-annotation-group="gfsi"]').hidden=historySource!=='custom';
   $$('[data-annotation-filter]').forEach(input=>input.checked=annotationFilters.has(input.dataset.annotationFilter));
-  $$('[data-annotation-count]').forEach(el=>{el.textContent=HISTORY_DETAILS?.modelAnnotations?(collection.counts[el.dataset.annotationCount]||0):'—';});
+  $$('[data-annotation-count]').forEach(el=>{el.textContent=el.dataset.annotationCount==='gfsi'||HISTORY_DETAILS?.modelAnnotations?(collection.counts[el.dataset.annotationCount]||0):'—';});
   $('#annotation-status').textContent=HISTORY_DETAILS?.modelAnnotations?`本区间显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记、${collection.intervals.length} 段信用状态。`:'正在载入历史特殊点位…';
 }
 function loadDailyHistory(){
@@ -364,7 +365,8 @@ function renderCustomHistory() {
   loadHistoryDetails();
   const sourceAnnotations=HISTORY_DETAILS?.modelAnnotations||{},blueUnlock=result.config.rules.find(r=>r.id==='yellow').unlock.blueEnabled;
   const customDescriptions={yellow:'最优拟合趋势下跌预警；自定义黄点按已启用的TDC、价格修复或实心蓝点条件解锁，不按持续天数结束。',blue:blueUnlock?'最优拟合实心蓝点；本次设置启用永久解除黄点锁定，解锁与是否实际抄底分开判断。':'最优拟合实心蓝点；本次设置未启用蓝点解除黄点锁定，操作依本次设置。',blue_soft:'最优拟合空心蓝点；不触发实心蓝点永久解锁，仓位依本次设置。'};
-  const annotations={...sourceAnnotations,events:(sourceAnnotations.events||[]).map(e=>customDescriptions[e.type]?{...e,description:customDescriptions[e.type]}:e),readings:customReadings};
+  const gfsiEvents=result.gfsiDates.map(date=>({date,type:'gfsi',label:'GFSI',description:'GFSI 模型发布的底部信号。'}));
+  const annotations={...sourceAnnotations,events:[...(sourceAnnotations.events||[]).map(e=>customDescriptions[e.type]?{...e,description:customDescriptions[e.type]}:e),...gfsiEvents],readings:customReadings};
   const collection=ModelAnnotations.collect(annotations,detail,range,annotationFilters);renderAnnotationControls(collection);
   $('#annotation-status').textContent=`自定义回测选区显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记。`;
   renderDrawdownSummary(m.drawdowns,range.end,m.currentDrawdown);
@@ -374,7 +376,7 @@ function renderCustomHistory() {
 function annotationMarkup(collection,normalized,plot) {
   const {x,y,width,height,pad}=plot,plotBottom=height-pad.bottom;
   const specs=Object.fromEntries(ModelAnnotations.TYPES.map(t=>[t.id,t]));
-  const ySlots={red:282,red_ad:289,yellow:296,blue:303,blue_soft:310,ccc_top:329,ccc_bot:338,ccc_stress_on:347,ccc_stress_off:347,ccc_above_on:356,ccc_above_off:356};
+  const ySlots={red:282,red_ad:289,yellow:296,blue:303,blue_soft:310,gfsi:317,ccc_top:329,ccc_bot:338,ccc_stress_on:347,ccc_stress_off:347,ccc_above_on:356,ccc_above_off:356};
   const eventFilter=type=>type.startsWith('ccc_stress')?'ccc_stress':type.startsWith('ccc_above')?'ccc_above':type;
   const targets=[];
   let background='',tracks=`<g class="model-annotation-tracks"><rect x="${pad.left}" y="274" width="${width-pad.left-pad.right}" height="42" rx="3" class="fit-track-bg"/><rect x="${pad.left}" y="322" width="${width-pad.left-pad.right}" height="43" rx="3" class="credit-track-bg"/><text x="3" y="299" class="annotation-track-label">拟合</text><text x="3" y="348" class="annotation-track-label">信用</text>`;
@@ -389,7 +391,7 @@ function annotationMarkup(collection,normalized,plot) {
     const cx=x(event.date),cy=ySlots[event.type]||338,color=specs[eventFilter(event.type)]?.color||'#a4b69a';
     let shape='';
     if(event.type==='ccc_top')shape=`<path d="M${cx-3.8},${cy-3} L${cx+3.8},${cy-3} L${cx},${cy+4} Z" fill="${color}"/>`;
-    else if(event.type==='ccc_bot')shape=`<path d="M${cx-3.8},${cy+3} L${cx+3.8},${cy+3} L${cx},${cy-4} Z" fill="${color}"/>`;
+    else if(event.type==='ccc_bot'||event.type==='gfsi')shape=`<path d="M${cx-3.8},${cy+3} L${cx+3.8},${cy+3} L${cx},${cy-4} Z" fill="${color}"/>`;
     else if(event.type==='yellow'||event.type.startsWith('ccc_stress'))shape=`<path d="M${cx},${cy-3.8} L${cx+3.8},${cy} L${cx},${cy+3.8} L${cx-3.8},${cy} Z" fill="${event.type.endsWith('_off')?'white':color}" stroke="${color}" stroke-width="1"/>`;
     else if(event.type.startsWith('ccc_above'))shape=`<rect x="${cx-2.7}" y="${cy-2.7}" width="5.4" height="5.4" fill="${event.type.endsWith('_off')?'white':color}" stroke="${color}" stroke-width=".9"/>`;
     else shape=`<circle cx="${cx}" cy="${cy}" r="2.7" fill="${event.type==='red_ad'||event.type==='blue_soft'?'#fbfcf8':color}" stroke="${color}" stroke-width="1.1"/>`;
