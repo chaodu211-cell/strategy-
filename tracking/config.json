@@ -56,7 +56,7 @@
       {
         "id": "blue",
         "action": "blue_ladder",
-        "value": 2.5,
+        "value": 3,
         "days": 40,
         "priority": 95,
         "steps": 10,
@@ -81,7 +81,7 @@
           "repairPct": 3,
           "blueEnabled": true
         },
-        "priority": 94
+        "priority": 95
       },
       {
         "id": "ccc_top",
@@ -101,7 +101,7 @@
       {
         "id": "ccc_stress",
         "action": "scale",
-        "value": 0.5,
+        "value": 0.25,
         "days": 1,
         "priority": 90
       },
@@ -118,6 +118,13 @@
         "value": 4,
         "days": 40,
         "priority": 99
+      },
+      {
+        "id": "gfsi",
+        "action": "scale",
+        "value": 4,
+        "days": 40,
+        "priority": 99
       }
     ],
     "start": "2007-01-03",
@@ -129,15 +136,15 @@
     "同一策略版本参数固定；历史净值只追加，不随上游模型回写而重算。",
     "自定义策略按本文件登记；浏览器草稿不会自动上传。旧版本归档，新版本从登记后可执行的完整收盘开始，以1为基准记录。"
   ],
-  "customId": "custom-exeter",
+  "customId": "custom-exeter-gfsi",
   "customRegistration": {
-    "strategyId": "custom-exeter",
-    "previousStrategyId": "custom-chao-1-combined",
+    "strategyId": "custom-exeter-gfsi",
+    "previousStrategyId": "custom-exeter",
     "name": "Exeter",
-    "startDate": "2026-11-16",
-    "registeredAt": "2026-11-15T10:33:46Z",
-    "configVersion": "0e2877d5d784f5e40690f8c29a3edc2efe0a9a01d78d34316a20482c7efbea4b",
-    "sourceSettingsFile": "自定义策略_设置.json",
-    "sourceSettingsSHA256": "062b52cc6a8e9c26d5c3606baca58250323d82f92159041ce753e6448b791540"
+    "startDate": "2026-12-07",
+    "registeredAt": "2026-12-06T14:35:05Z",
+    "configVersion": "9f67f8205c340430371f4a767a5627dca79bef2c524f34fd55c442568f6594e4",
+    "sourceSettingsFile": "自定义策略_设置 (7).json",
+    "sourceSettingsSHA256": "5e7d7eefece3c0f777b0e3f0b67bca65cd8502a95ea68437e7a67c5e1cac3d1b"
   }
 }

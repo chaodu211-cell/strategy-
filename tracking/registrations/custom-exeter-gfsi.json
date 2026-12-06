@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "strategyId": "custom-exeter-gfsi",
+  "previousStrategyId": "custom-exeter",
+  "name": "Exeter",
+  "startDate": "2026-12-07",
+  "registeredAt": "2026-12-06T14:35:05Z",
+  "configVersion": "9f67f8205c340430371f4a767a5627dca79bef2c524f34fd55c442568f6594e4",
+  "sourceSettingsFile": "自定义策略_设置 (7).json",
+  "sourceSettingsSHA256": "5e7d7eefece3c0f777b0e3f0b67bca65cd8502a95ea68437e7a67c5e1cac3d1b",
+  "previousConfigHash": "672c011e981a2a623fed1ef01360e6f859842ff5c403fd00d247264354b9da87",
+  "nextConfigHash": "4c28e5928a2451aa10cdd263fb95a946f654ef744248b3e4bd3f37adbfb432d6",
+  "previousPointsHash": "9d4d592ede9d7ec4bb0fae854cb6648ffe7fe547ff6318d47e07f7acd13de16d",
+  "previousPointsCount": 14,
+  "previousLastDate": "2026-12-04",
+  "configSnapshot": {
+    "schemaVersion": 1,
+    "name": "Exeter",
+    "asset": "momentum",
+    "momentum": {
+      "lookback": 126,
+      "skip": 21,
+      "frequency": "monthly",
+      "buffer": 0,
+      "weakness": {
+        "short": 21,
+        "long": 63,
+        "frequency": "weekly"
+      },
+      "longBond": {
+        "series": "DGS30",
+        "lag": 1,
+        "lookback": 126,
+        "onBp": 50,
+        "offBelowBp": 40
+      },
+      "method": "combined"
+    },
+    "bearGateEnabled": true,
+    "bearGateMethod": "ensemble",
+    "drawdownGateEnabled": false,
+    "cccStressBlueLimitEnabled": true,
+    "baseExposure": 3,
+    "band": 0.25,
+    "costMultiplier": 1,
+    "allowSynthetic": true,
+    "rules": [
+      {
+        "id": "red",
+        "action": "flat",
+        "value": 0,
+        "days": 30,
+        "priority": 99
+      },
+      {
+        "id": "red_ad",
+        "action": "flat",
+        "value": 0,
+        "days": 30,
+        "priority": 98
+      },
+      {
+        "id": "blue",
+        "action": "blue_ladder",
+        "value": 3,
+        "days": 40,
+        "priority": 95,
+        "steps": 10,
+        "onlyIfNotLower": true,
+        "asset": "inherit"
+      },
+      {
+        "id": "blue_soft",
+        "action": "ignore",
+        "value": 1,
+        "days": 20,
+        "priority": 20
+      },
+      {
+        "id": "yellow",
+        "action": "flat",
+        "value": 0,
+        "unlock": {
+          "tdcEnabled": true,
+          "tdcThreshold": 60,
+          "priceEnabled": true,
+          "repairPct": 3,
+          "blueEnabled": true
+        },
+        "priority": 95
+      },
+      {
+        "id": "ccc_top",
+        "action": "scale",
+        "value": 0.7,
+        "days": 63,
+        "priority": 60,
+        "stackWithCredit": true
+      },
+      {
+        "id": "ccc_bot",
+        "action": "ignore",
+        "value": 1,
+        "days": 20,
+        "priority": 40
+      },
+      {
+        "id": "ccc_stress",
+        "action": "scale",
+        "value": 0.25,
+        "days": 1,
+        "priority": 90
+      },
+      {
+        "id": "ccc_above",
+        "action": "scale",
+        "value": 0.5,
+        "days": 1,
+        "priority": 80
+      },
+      {
+        "id": "triangle",
+        "action": "scale",
+        "value": 4,
+        "days": 40,
+        "priority": 99
+      },
+      {
+        "id": "gfsi",
+        "action": "scale",
+        "value": 4,
+        "days": 40,
+        "priority": 99
+      }
+    ],
+    "start": "2007-01-03",
+    "end": "2026-10-22",
+    "financingAnnualRate": 0.05
+  },
+  "dgs30CSVHash": "f9c509f9646ee329f4f5437b43017275397cfb7d5df313f353696a058c5424ad",
+  "gfsiSignalDates": [
+    "2001-04-03",
+    "2002-07-23",
+    "2008-09-29",
+    "2015-08-24",
+    "2016-01-07",
+    "2018-12-21",
+    "2020-03-05",
+    "2020-09-24",
+    "2022-01-24",
+    "2024-08-05",
+    "2025-04-07"
+  ],
+  "inputHash": "1501c042f02945b78242683f89d0a71e0eff2b36ab27a39dc5ebbe37e51b0833",
+  "backtestMetricsVerified": true,
+  "initialTarget": {
+    "configVersion": "9f67f8205c340430371f4a767a5627dca79bef2c524f34fd55c442568f6594e4",
+    "signalDate": "2026-12-03",
+    "weights": {
+      "TQQQ": 0.3110267591205843,
+      "BIL": 0.6889732408794157
+    },
+    "selection": "QQQ",
+    "state": "GFSI · 抄底仓位 · CCC压力位蓝点限制",
+    "reasons": [
+      "熊市闸门（四类投票）：200日线且均线下行 8/9、收盘高于均线 1/3、月线 0/3、动量 3/3 看多（月线与动量按 2026-11-30 月末收盘判断）；乘数 = 四类看多比例的平均 = 0.555556。常态多头 × 0.555556；比较基准 4× → 4×。本次采用独立配置或原目标已非多头。 黄点锁仓与空头配置保留；蓝点抄底仍按敞口比较及自定义优先级执行。次一交易日收盘成交；看多比例回升即按比例恢复。",
+      "GFSI：抄底仓位，QQQ 4 倍底层敞口。信号日 2026-11-20，有效 40 个交易日（含信号日）；优先级 99。",
+      "抄底仓位首次生效时，次一交易日收盘一次性调整至目标。熊市闸门跳过该仓位。",
+      "选品方法 综合方法。 月度动量（2026-12-01）选 QQQ，QQQ -7.262631%，SOXX -21.979052%。 相对走弱未触发。 DGS30 过滤关闭，2026-12-02 较 2026-06-03 变动 43 bp。 动量选品结果 QQQ。",
+      "黄点已于 2026-03-27 信号日解除：出现实心蓝点，永久解除本次黄点锁定。解除后执行其他有效规则或常态；未出现新黄点前不重新锁定。",
+      "同时生效：GFSI（99）、信用压力（分位≥95）（90）、利差高于200日线（80）；采用优先级最高者，同级按设置表顺序。",
+      "CCC压力位蓝点限制：CCC极端压力（252日分位≥95）成立；监测当日默认标的（常态底层）QQQ 的10日年化实现波动率 53.585957%（复权日收益样本标准差 × √252，含信号日）。多头上限 min(3, 50% / 53.585957%) = 0.93308×；本层前目标 4× → 最终目标 0.93308×。已限制最终多头，蓝点优先级也不能越过此上限。 压力解除即撤除此上限，目标回到其他规则结果，不等待账户净值修复；实际成交仍按次一交易日收盘及再平衡带执行。"
+    ],
+    "allocationBreakdown": {
+      "baseExposure": 3,
+      "steps": [
+        {
+          "label": "GFSI",
+          "kind": "target",
+          "value": 4,
+          "before": 3,
+          "after": 4
+        },
+        {
+          "label": "CCC压力位蓝点限制",
+          "kind": "volatilityCap",
+          "value": 0.9330802773617529,
+          "monitorAsset": "QQQ",
+          "volatility": 0.5358595740698002,
+          "riskBudget": 0.5,
+          "maxExposure": 3,
+          "factor": 0.23327006934043823,
+          "before": 4,
+          "after": 0.9330802773617529
+        }
+      ],
+      "skipped": [
+        {
+          "label": "信用压力（分位≥95）",
+          "priority": 90,
+          "kind": "multiply",
+          "value": 0.25,
+          "reason": "优先级未选中"
+        },
+        {
+          "label": "利差高于200日线",
+          "priority": 80,
+          "kind": "multiply",
+          "value": 0.5,
+          "reason": "优先级未选中"
+        }
+      ]
+    },
+    "gfsiSignalDate": "2026-11-20",
+    "observedAt": "2026-12-06T14:35:05Z"
+  }
+}
