@@ -36,11 +36,20 @@
   const usesGfsi=cfg=>cfg.rules?.some(r=>r.id===GFSI.id&&r.action!=='ignore')===true;
   const usesBb=cfg=>cfg.cccAboveBbConfirmEnabled===true||cfg.cccStressBbReleaseEnabled===true;
   const ABOVE_INDEX=8,ABOVE_MASK=1<<ABOVE_INDEX;
+  function bbCoverageDate(data,signalEnd){
+    // CCC signals use an earlier source observation than their effective trading date.
+    let latest='';
+    for(let i=0;i<data.dates.length&&data.dates[i]<=signalEnd;i++){
+      const date=data.readings?.[i]?.[5];
+      if(DATE.test(date)&&date>latest)latest=date;
+    }
+    return latest||signalEnd;
+  }
   function withBbInputs(data,config,asset){
     if(!usesBb(config))return data;
-    const end=data.signalThrough??data.meta.end;
+    const end=bbCoverageDate(data,data.signalThrough??data.meta.end);
     if(asset?.series!=='BAMLH0A1HYBB'||!DATE.test(asset.through)||asset.through<end||
-       !Number.isFinite(asset.observations?.[asset.through]))throw new Error(`BB 利差数据未覆盖信号截止日 ${end}。`);
+       !Number.isFinite(asset.observations?.[asset.through]))throw new Error(`BB 利差数据未覆盖 CCC 源观测日 ${end}。`);
     const dates=Object.keys(asset.observations).sort();
     const values=data.dates.map((_,i)=>{
       const source=data.readings?.[i]?.[5];
@@ -176,8 +185,11 @@
       return{id:r.id,action:rule.action,value:rule.value,...(r.conditional?{unlock}:{days:rule.action==='blue_ladder'?40:rule.days}),...(rule.exitOnWarning?{exitOnWarning:true}:{}),priority:rule.priority,...(r.id==='ccc_top'?{stackWithCredit}:{}),...(r.id==='blue'?{steps,onlyIfNotLower,asset}:{})};
     });
     const signalEnd=data?.signalThrough&&data.signalThrough<c.end?data.signalThrough:c.end;
-    if(data&&usesBb(c)&&(!data.bbThrough||data.bbThrough<signalEnd||data.bbReadings?.length!==data.dates.length))
-      throw new Error(`BB 利差数据未覆盖信号截止日 ${signalEnd}。`);
+    if(data&&usesBb(c)){
+      const end=bbCoverageDate(data,signalEnd);
+      if(!data.bbThrough||data.bbThrough<end||data.bbReadings?.length!==data.dates.length)
+        throw new Error(`BB 利差数据未覆盖 CCC 源观测日 ${end}。`);
+    }
     if(data&&usesTriangle(c)&&!hasTriangleCoverage(data.vixTermRelease,signalEnd))throw new Error('vix反转信号未覆盖所选回测结束日。');
     if(data&&usesGfsi(c)&&!hasGfsiCoverage(data.gfsiSignals,signalEnd))throw new Error('GFSI 底部信号未覆盖所选回测结束日。');
     const method=c.momentum?.method;

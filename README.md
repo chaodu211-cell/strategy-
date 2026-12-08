@@ -165,7 +165,7 @@ Chao#1 已按用户导出的设置文件登记，除名称外所有参数完全�
 - **高于200日线需BB确认**（`cccAboveBbConfirmEnabled`）。CCC 高于自身 200 日线时，只有 BB 也严格高于自身 200 日线，`ccc_above` 才触发。BB 未确认的日子不参与 CCC 见顶累乘。「任何预警退出」按确认后的状态从关到开的那天触发。
 - **BB回落解除压力位限制**（`cccStressBbReleaseEnabled`）。启用「CCC压力位蓝点限制」时，若 BB 正在回落，当天保留封顶前的多头目标。是否达到抄底开仓敞口也采用该目标。「信用压力」规则 `ccc_stress` 仍使用原乘数。
 
-BB 使用 FRED **BAMLH0A1HYBB**（美国 BB 级高收益债期权调整利差，单位为百分点）。公开资产 `public/bb-oas.json` 按 ICE 观测日保存 2005-10-24 起的原值，并记录来源仓库、提交 SHA、原始 CSV 的 SHA256 和末次观测日。每日更新从核验 CCC 时的同一提交读取 BB，读取失败时沿用旧文件并记录警告。启用 BB 的回测要求资产覆盖信号截止日。[来源 CSV（本次验收版本）](https://github.com/chaodu211-cell/ccc-spread/blob/a975e240c55c07a0f53274403fa740ab94aa0080/data/bb_oas.csv)
+BB 使用 FRED **BAMLH0A1HYBB**（美国 BB 级高收益债期权调整利差，单位为百分点）。公开资产 `public/bb-oas.json` 按 ICE 观测日保存 2005-10-24 起的原值，并记录来源仓库、提交 SHA、原始 CSV 的 SHA256 和末次观测日。每日更新从核验 CCC 时的同一提交读取 BB，读取失败时沿用旧文件并记录警告。启用 BB 的回测要求资产覆盖所用信号的最新 CCC 源观测日。[来源 CSV（本次验收版本）](https://github.com/chaodu211-cell/ccc-spread/blob/a975e240c55c07a0f53274403fa740ab94aa0080/data/bb_oas.csv)
 
 对每个回测行 `t`，以 `readings[t][5]` 中实际采用的 CCC 源日期为准，取当天或此前最近的 BB 观测。相隔恰好 7 个自然日仍有效，超过 7 天、缺少 CCC 源日期或早于 BB 首日都记为缺失。这样两种利差沿用相同的交易日滞后。BB200 和 BB10 分别取截至当前行的最近 200 行和 10 行简单平均，窗口必须完整，重复使用同一个观测的交易行分别计数。
 
@@ -174,7 +174,7 @@ BB 使用 FRED **BAMLH0A1HYBB**（美国 BB 级高收益债期权调整利差，
 
 ### 验收回测
 
-区间为 2007-01-03 至 2026-12-04，共 5,013 个交易日。使用网站冻结面板、`daily-live.json` 的 `customHistory` 和相同的 DGS30、VIX、GFSI 输入。末日为估值日，可用信号截至 2026-12-03。下表为 `node scripts/test_bb_confirmation.mjs` 的复算结果。
+区间为 2007-01-03 至 2026-12-04，共 5,013 个交易日。使用网站冻结面板、`daily-live.json` 的 `customHistory` 和相同的 DGS30、VIX、GFSI 输入。12 月 4 日的信号使用 12 月 3 日的 CCC 源观测，次一交易日收盘执行。下表为 `node scripts/test_bb_confirmation.mjs` 的复算结果。
 
 | 策略 | BB 开关 | 年化收益 | 最大回撤 | 夏普 |
 | --- | --- | ---: | ---: | ---: |

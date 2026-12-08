@@ -28,9 +28,13 @@ for(const key of [above,release]){
   const legacy=structuredClone(config);delete legacy[key];
   assert.equal(C.validate(legacy,panel)[key],false);
   for(const v of [0,1,'false',null])assert.throws(()=>C.validate({...legacy,[key]:v},panel),/开关无效/);
-  assert.throws(()=>source({...config,[key]:true},null),/BB 利差数据未覆盖信号截止日/);
-  assert.throws(()=>source({...config,[key]:true},{...asset,through:dates.at(-2)}),/信号截止日/);
-  assert.throws(()=>C.run(panel,{...config,[key]:true}),/信号截止日/);
+  const enabled={...config,[key]:true};
+  const observation=dates.at(-2);
+  const lagged={...asset,through:observation};
+  assert.equal(execute(enabled,lagged).range.end,end,'BB only needs to cover the lagged CCC source date');
+  assert.throws(()=>source(enabled,null),new RegExp(observation));
+  assert.throws(()=>source(enabled,{...asset,through:dates.at(-3)}),new RegExp(observation));
+  assert.throws(()=>C.run(panel,enabled),new RegExp(observation));
 }
 assert.deepEqual(execute(config,null).details,C.run(panel,config).details);
 assert(!('bb' in point(execute(config,null),202)));
@@ -136,9 +140,11 @@ await assert.rejects(refreshBbOas(async()=>({ok:false,status:404}),credit,null),
 
 const historyPanel=read('public/custom-inputs.json'),live=read('public/daily-live.json'),bb=read('public/bb-oas.json');
 const rates=read('public/dgs30.json'),vix=read('public/vix-term-release.json'),gfsi=read('public/gfsi-signals.json');
-const cutoff='2026-12-04',signals='2026-12-03';
-assert.ok(live.customHistory.signalThrough>=signals);
-const extension={...live.customHistory,rows:live.customHistory.rows.filter(r=>r.date<=cutoff),signalThrough:signals};
+const cutoff='2026-12-04',bbThrough='2026-12-03';
+assert.ok(live.customHistory.signalThrough>=cutoff);
+const extension={...live.customHistory,rows:live.customHistory.rows.filter(r=>r.date<=cutoff),signalThrough:cutoff};
+assert.equal(extension.rows.at(-1).readings[5],bbThrough);
+const laggedBb={...bb,through:bbThrough,observations:Object.fromEntries(Object.entries(bb.observations).filter(([date])=>date<=bbThrough))};
 // Keep the historical acceptance window fixed as daily files advance.
 const vixInput=C.hasTriangleCoverage(live.vixTermRelease,vix.through)?live.vixTermRelease:vix;
 const exeter=read('tracking/config.json').custom;
@@ -150,7 +156,7 @@ const cases=[
 for(const [registered,expected,legacyHash] of cases){
   for(const [index,[cagr,mdd,sharpe]] of expected.entries()){
     const cfg={...registered,start:'2007-01-03',end:cutoff,[above]:!!(index&1),[release]:!!(index&2)};
-    const data=C.extendInputs(historyPanel,extension,rates,vixInput,cfg,gfsi,C.usesBb(cfg)?bb:null);
+    const data=C.extendInputs(historyPanel,extension,rates,vixInput,cfg,gfsi,C.usesBb(cfg)?laggedBb:null);
     const result=C.run(data,cfg),m=result.metrics;
     assert.deepEqual(result.range,{start:cfg.start,end:cutoff});
     assert.ok(Math.abs(m.cagr*100-cagr)<=1&&Math.abs(m.mdd*100-mdd)<=1);
