@@ -120,14 +120,16 @@ try{
       status.warnings.push('vix反转信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
     }else if(C.usesGfsi(registered)&&!C.hasGfsiCoverage(gfsiSignals,panel.meta.end)){
       status.warnings.push('GFSI 底部信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
-    }else if(C.usesBb(registered)&&(!bbOas||bbOas.through<panel.meta.end)){
-      status.warnings.push('BB 利差未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
     }else{
-      const source=registeredBbInputs(panel,registered,extra,prior?.customHistory,bbOas);
-      const custom=C.validate({...registered,end:panel.meta.end},source),memory=C.RULES.map(()=>-1e9);let latest;
-      const last=panel.dates.length-1;
-      for(let t=0;t<=last;t++)latest=C.resolveTarget(source,custom,t,memory,t===last);
-      targets[config.customId||'custom-momentum']=C.publishedTarget(source,last,latest,hash(config.custom));
+      const source=registeredBbInputs(panel,registered,extra,prior?.customHistory,bbOas,{deferOnMissingCoverage:true});
+      if(!source){
+        status.warnings.push('BB 利差未覆盖最新 CCC 源观测日，已登记自定义策略暂缓产生新目标。');
+      }else{
+        const custom=C.validate({...registered,end:panel.meta.end},source),memory=C.RULES.map(()=>-1e9);let latest;
+        const last=panel.dates.length-1;
+        for(let t=0;t<=last;t++)latest=C.resolveTarget(source,custom,t,memory,t===last);
+        targets[config.customId||'custom-momentum']=C.publishedTarget(source,last,latest,hash(config.custom));
+      }
     }
     state=queueTargets(state,targets,new Date().toISOString());
   }

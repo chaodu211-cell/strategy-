@@ -45,11 +45,14 @@
     }
     return latest||signalEnd;
   }
-  function withBbInputs(data,config,asset){
+  function withBbInputs(data,config,asset,{deferOnMissingCoverage=false}={}){
     if(!usesBb(config))return data;
     const end=bbCoverageDate(data,data.signalThrough??data.meta.end);
     if(asset?.series!=='BAMLH0A1HYBB'||!DATE.test(asset.through)||asset.through<end||
-       !Number.isFinite(asset.observations?.[asset.through]))throw new Error(`BB 利差数据未覆盖 CCC 源观测日 ${end}。`);
+       !Number.isFinite(asset.observations?.[asset.through])){
+      if(deferOnMissingCoverage)return null;
+      throw new Error(`BB 利差数据未覆盖 CCC 源观测日 ${end}。`);
+    }
     const dates=Object.keys(asset.observations).sort();
     const values=data.dates.map((_,i)=>{
       const source=data.readings?.[i]?.[5];

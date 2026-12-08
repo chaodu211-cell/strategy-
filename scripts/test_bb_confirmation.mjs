@@ -127,8 +127,12 @@ assert.equal(incomplete[212].confirmed,true);
 const gapDay=point(execute(gapConfig,gaps,gapPanel),209);
 assert.ok(gapDay.activeRules.includes('ccc_above'));assert.equal(gapDay.cccStressBlueLimit.applied,true);
 const oldRows=[{date:end}],oldPanel={...panel,readings:panel.readings.slice(0,-1)};
-const repaired=registeredBbInputs(oldPanel,confirmation,oldRows,{inputHash:'fixture',rows:[{date:end,readings:panel.readings.at(-1)}]},asset);
+const observed={inputHash:'fixture',rows:[{date:end,readings:panel.readings.at(-1)}]};
+const deferred={deferOnMissingCoverage:true};
+const repaired=registeredBbInputs(oldPanel,confirmation,oldRows,observed,{...asset,through:dates.at(-2)},deferred);
 assert.deepEqual(repaired.bbReadings.at(-1),source(confirmation).bbReadings.at(-1));
+assert.equal(registeredBbInputs(oldPanel,confirmation,oldRows,observed,{...asset,through:dates.at(-3)},deferred),null);
+assert.throws(()=>registeredBbInputs(oldPanel,confirmation,oldRows,observed,null),/BB 利差数据未覆盖 CCC 源观测日/);
 
 const sha='a'.repeat(40),csv='date,bb_oas_pct\r\n2005-10-24,2.57\r\n';
 const pinned=parseBbOas(csv,sha),credit={verified:true,source:{commitSHA:sha}};

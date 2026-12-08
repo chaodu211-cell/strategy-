@@ -34,6 +34,8 @@
     "bearGateMethod": "ensemble",
     "drawdownGateEnabled": false,
     "cccStressBlueLimitEnabled": true,
+    "cccAboveBbConfirmEnabled": true,
+    "cccStressBbReleaseEnabled": true,
     "baseExposure": 3,
     "band": 0.25,
     "costMultiplier": 1,
@@ -134,17 +136,17 @@
   "notes": [
     "净值首个完整收盘以1为基准，初始继承已观测目标；首次基准不计入场费，此后包含BIL收益、分档成交成本及融资5% ACT/365。",
     "同一策略版本参数固定；历史净值只追加，不随上游模型回写而重算。",
-    "Exeter 升级后接续原跟踪起点、收盘净值与持仓。历史样本外曲线按当前参数回算，后续调仓按新策略已观测的目标执行。"
+    "Exeter 升级后接续原跟踪起点、收盘净值与持仓。样本外曲线按当前参数回算，后续调仓按新策略已观测的目标执行。"
   ],
-  "customId": "custom-exeter-gfsi",
+  "customId": "custom-exeter-bb",
   "customRegistration": {
-    "strategyId": "custom-exeter-gfsi",
-    "previousStrategyId": "custom-exeter",
+    "strategyId": "custom-exeter-bb",
+    "previousStrategyId": "custom-exeter-gfsi",
     "name": "Exeter",
     "startDate": "2026-11-16",
-    "registeredAt": "2026-12-06T14:35:05Z",
-    "configVersion": "9f67f8205c340430371f4a767a5627dca79bef2c524f34fd55c442568f6594e4",
-    "sourceSettingsFile": "自定义策略_设置 (7).json",
-    "sourceSettingsSHA256": "5e7d7eefece3c0f777b0e3f0b67bca65cd8502a95ea68437e7a67c5e1cac3d1b"
+    "registeredAt": "2026-12-08T12:55:06Z",
+    "configVersion": "a90860459022c6ada4398600063503c38ea923dd93697630cd3f8195c17b25fe",
+    "sourceSettingsFile": "自定义策略_设置 (8).json",
+    "sourceSettingsSHA256": "7f6925c2ad8245787b326b2fd1df49fecdc86471317bdf40772606ab59e0d213"
   }
 }
