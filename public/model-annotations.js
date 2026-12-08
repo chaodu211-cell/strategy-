@@ -119,7 +119,9 @@
       html+='<div class="annotation-tooltip-title">信用环境</div>';
       const stateLabels=active.map(interval=>interval.label||BY_TYPE[interval.type]?.label||interval.type);
       if(readings?.creditStress===false)stateLabels.push('信用压力未触发');
-      if(readings?.creditAbove===false)stateLabels.push('CCC 未高于200日线');
+      if(readings?.bb){
+        stateLabels.push(`CCC 原始高于200日线：${readings.creditAboveRaw?'是':'否'}，回测采用：${readings.creditAbove?'是':'否'}`);
+      }else if(readings?.creditAbove===false)stateLabels.push('CCC 未高于200日线');
       if(stateLabels.length)html+=`<p class="annotation-credit-state">${stateLabels.map(escape).join(' · ')}</p>`;
       if(readings)html+=`<p class="annotation-tooltip-note">CCC 利差 ${value(readings.creditSpread)}% · 200日线 ${value(readings.creditMA200)}% · 252日分位 ${value(readings.creditPercentile,1)}${readings.creditSourceDate?`<br>源模型计算日 ${escape(readings.creditSourceDate)}`:''}</p>`;
       html+='<p class="annotation-tooltip-note">信用压力表示历史分位≥95，不是价格压力线。</p>';

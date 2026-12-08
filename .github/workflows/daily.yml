@@ -52,7 +52,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add tracking public/forward.json public/update-status.json public/daily-live.json public/gfsi-signals.json
+          git add tracking public/forward.json public/update-status.json public/daily-live.json public/gfsi-signals.json public/bb-oas.json
           if ! git diff --cached --quiet; then
             git commit -m 'Update observed strategy targets and forward NAV'
             git push

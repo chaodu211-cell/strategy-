@@ -11,6 +11,7 @@ import './test_gfsi.mjs';
 import './test_warning_exit.mjs';
 import './test_drawdown_gate.mjs';
 import './test_ccc_stress_blue_limit.mjs';
+import './test_bb_confirmation.mjs';
 import './test_blue_unlock.mjs';
 import './test_chart_range.mjs';
 import './test_research_history.mjs';

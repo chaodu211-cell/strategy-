@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {registerCustomVersion,configDigest} from '../lib/custom-registration.js';
 import {advanceLedger,queueTargets,publicLedger} from '../lib/forward-ledger.js';
 import {extendDgs30} from './dgs30.mjs';
+import {registeredBbInputs} from '../lib/validation-history.js';
 import '../public/custom-backtest.js';
 const C=globalThis.CustomBacktest,args=Object.fromEntries(process.argv.slice(2).reduce((a,x,i,all)=>i%2===0?[...a,[x.replace(/^--/,''),all[i+1]]]:a,[]));
 if(!args.settings||!args.name||!args.id||!args.start||!args.at)throw new Error('须指定 --settings --name --id --start --at');
@@ -48,23 +49,30 @@ if(document.inputHash!==panel.meta.inputHash)throw new Error('设置导出的研
 const config=await read('tracking/config.json'),previous=await read('tracking/state.json');
 if(C.usesTriangle(document.config)||C.usesTriangle(config.custom))panel.vixTermRelease=await read('public/vix-term-release.json');
 if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))panel.gfsiSignals=await read('public/gfsi-signals.json');
-const validated=C.validate({...document.config,name:args.name},panel);
+const bbConfig=C.usesBb(document.config)?document.config:config.custom;
+const bbOas=C.usesBb(bbConfig)?await read('public/bb-oas.json'):null;
+const frozen=C.withBbInputs(panel,bbConfig,bbOas);
+const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
 const custom={...validated,rules:validated.rules.filter(rule=>!C.isBottomRule(rule.id)||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
+// Legacy exports omitted these false switches. Preserve their version digest on re-import.
+for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled']){
+  if(!Object.hasOwn(sourceCopy,key))delete custom[key];
+}
 if(C.usesDgs30(custom)){
   const rates=await read('public/dgs30.json');
   if(document.audit?.dgs30CSVHash!==rates.csvSHA256)throw new Error('请用当前网页的动量规则重新生成回测并下载设置。');
-  panel.dgs30=rates.yieldsBp;
+  panel.dgs30=frozen.dgs30=rates.yieldsBp;
   if(sourceCopy.momentum&&sourceCopy.momentum.method===undefined)sourceCopy.momentum.method=C.DEFAULT_MOMENTUM_METHOD;
 }
 if(!isDeepStrictEqual(sourceCopy,custom))throw new Error('文件参数未完整保留。');
-const backtest=C.run(panel,custom);
+const backtest=C.run(frozen,custom);
 if(C.usesGfsi(custom)&&!isDeepStrictEqual(document.audit?.gfsiSignalDates,backtest.audit.gfsiSignalDates)){
   throw new Error('GFSI 底部信号记录已更新，请重新生成回测并下载设置。');
 }
 for(const key of ['cagr','mdd','mult','sharpe','turn_yr'])if(document.metrics?.[key]!==undefined&&Math.abs(backtest.metrics[key]-document.metrics[key])>1e-9)throw new Error('文件回测指标未复现 '+key);
-const previousCustom=C.validate({...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)},panel);
+const previousCustom=C.validate({...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)},frozen);
 const result=registerCustomVersion(previous,config,custom,{id:args.id,startDate:args.start,registeredAt:args.at,sourceSettingsFile:basename(args.settings),sourceSettingsSHA256:createHash('sha256').update(source).digest('hex'),previousCustom});
 if(result.idempotent){console.log(JSON.stringify({idempotent:true,id:args.id}));process.exit(0);}
 const extra=result.state.customRows||[];
@@ -80,14 +88,15 @@ if(C.usesTriangle(custom)){
   const live=await read('public/daily-live.json');
   if(C.hasTriangleCoverage(live.vixTermRelease,panel.meta.end))panel.vixTermRelease=live.vixTermRelease;
 }
-const resolved=C.validate({...custom,end:panel.meta.end},panel),memory=C.RULES.map(()=>-1e9);
+const extended=registeredBbInputs(panel,custom,extra,C.usesBb(custom)?(await read('public/daily-live.json')).customHistory:null,bbOas);
+const resolved=C.validate({...custom,end:panel.meta.end},extended),memory=C.RULES.map(()=>-1e9);
 const old=previous.strategies.find(s=>s.id===(config.customId||'custom-momentum'));
 const replayDates=new Set(args['replay-previous']==='true'?old?.points.map(p=>p.signalDate):[]);
 const targets=new Map(),version=configDigest(custom);
 let latest;
 for(let t=0;t<panel.dates.length;t++){
   const signalDate=panel.dates[t],publish=replayDates.has(signalDate)||t===panel.dates.length-1;
-  const target=C.resolveTarget(panel,resolved,t,memory,publish);
+  const target=C.resolveTarget(extended,resolved,t,memory,publish);
   if(!publish)continue;
   latest=C.publishedTarget(panel,t,target,version);
   targets.set(signalDate,latest);

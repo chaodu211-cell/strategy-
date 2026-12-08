@@ -121,6 +121,7 @@
     if(gate?.applied)reasons.push(`回撤闸：参考回撤 ${p(gate.drawdown)}，常态目标 ${x(gate.baselineBefore)} → ${x(gate.baselineAfter)}。`);
     const cap=detail.cccStressBlueLimit;
     if(cap?.applied)reasons.push(`CCC波动限仓：${cap.monitorAsset}的${cap.window}日年化波动率 ${p(cap.volatility)}，目标 ${x(cap.originalExposure)} → ${x(cap.exposure)}。`);
+    if(detail.bb)reasons.push(root.CustomBacktest.bbReason(detail.bb));
     const tool=source.map(r=>r.match(/^期望 (.+?)；.*?(?:限仓前可实现目标|实际目标) (.+?)，/)).find(Boolean);
     if(tool)reasons.push(`工具限制：期望 ${tool[1]}，可实现 ${tool[2]}。`);
     return reasons;
@@ -221,6 +222,7 @@
         ?`<div class="hover-exposure">规则目标敞口 <strong>${multiple(prior)} → ${multiple(next)}</strong></div>`:'';
       const transitions=positionChangeReasons(detail,customConfig,change);
       reasons=driftOnly?transitions:[...transitions,...evidence];
+      if(driftOnly&&detail.bb)reasons.push(root.CustomBacktest.bbReason(detail.bb));
       html+=`<div class="hover-basis-title">仓位变动原因 · ${signalTitle}</div><div class="hover-exposure">成交敞口 <strong>${multiple(trade.exposureBefore)} → ${multiple(trade.exposureAfter)}</strong>${stateChange}</div>${targetChange}`;
     }
     const reasonList=`<ul class="hover-reasons">${reasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>`;
