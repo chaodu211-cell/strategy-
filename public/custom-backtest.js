@@ -35,6 +35,46 @@
   const usesTriangle=cfg=>cfg.rules?.some(r=>r.id===TRIANGLE.id&&r.action!=='ignore')===true;
   const usesGfsi=cfg=>cfg.rules?.some(r=>r.id===GFSI.id&&r.action!=='ignore')===true;
   const usesBb=cfg=>cfg.cccAboveBbConfirmEnabled===true||cfg.cccStressBbReleaseEnabled===true;
+  const usesRevisionZero=cfg=>(cfg.bearGateEnabled===undefined?cfg.bear200Enabled:cfg.bearGateEnabled)===true&&cfg.revisionZeroGateReleaseEnabled===true;
+  const REVISION_ZERO_DAYS=63;
+  function revisionZeroEvents(weekly){
+    if(!Array.isArray(weekly)||!weekly.length)throw new Error('缺少盈利修正周度数据。');
+    const events=[];
+    let prev=0,last='';
+    for(const row of weekly){
+      if(!Array.isArray(row)||row.length!==4)throw new Error('盈利修正周度数据格式无效。');
+      const [date,x13,a8,spliced]=row,day=new Date(date+'T00:00:00Z');
+      if(!DATE.test(date)||date<=last||day.getUTCDay()!==5||day.toISOString().slice(0,10)!==date||
+         !(x13===null||Number.isFinite(x13))||!(a8===null||Number.isFinite(a8))||![0,1].includes(spliced)){
+        throw new Error('盈利修正周度读数无效 '+date);
+      }
+      const sign=a8==null?0:Math.sign(a8);
+      if(sign>0&&prev<0&&x13!=null&&x13<0)events.push(date);
+      if(sign!==0)prev=sign;
+      last=date;
+    }
+    return events;
+  }
+  function withRevisionZeroInputs(data,config,asset){
+    if(!usesRevisionZero(config))return data;
+    const events=revisionZeroEvents(asset?.weekly);
+    const windows=Array(data.dates.length).fill(null);
+    let start=0;
+    for(const reportDate of events){
+      while(start<data.dates.length&&data.dates[start]<=reportDate)start++;
+      if(start===data.dates.length)break;
+      const end=start+REVISION_ZERO_DAYS-1;
+      const window={reportDate,signalDate:data.dates[start],endDate:data.dates[end]??null};
+      // Later reports extend the window from their own signal row forward.
+      windows.fill(window,start,end+1);
+    }
+    const {commitSHA,htmlSHA256,through}=asset;
+    return {...data,revisionZeroWindows:windows,revisionZeroSource:{commitSHA,htmlSHA256,through}};
+  }
+  function revisionZeroReason({reportDate,signalDate,endDate}){
+    const duration=endDate?'至 '+endDate:'（自 '+signalDate+' 起含当日共 '+REVISION_ZERO_DAYS+' 个交易日）';
+    return `盈利修正下修速度见顶零点（报告日 ${reportDate}），熊市闸门暂停${duration}。`;
+  }
   const ABOVE_INDEX=8,ABOVE_MASK=1<<ABOVE_INDEX;
   function bbCoverageDate(data,signalEnd){
     // CCC signals use an earlier source observation than their effective trading date.
@@ -136,7 +176,7 @@
     const method=cfg.momentum?.method??DEFAULT_MOMENTUM_METHOD;
     return usesMomentum(cfg)&&MOMENTUM_METHODS[method]?.longBond===true;
   }
-  function defaults(){return {schemaVersion:1,name:'我的双模型策略',start:'2016-10-21',end:'2026-10-22',asset:'QQQ',bearGateEnabled:false,bearGateMethod:DEFAULT_BEAR_GATE_METHOD,drawdownGateEnabled:false,cccStressBlueLimitEnabled:false,cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,momentum:momentumDefaults(),baseExposure:1,allowSynthetic:false,band:.05,costMultiplier:1,financingAnnualRate:FINANCING_RATE,rules:RULES.map(r=>({id:r.id,action:r.action,value:r.value,...(r.conditional?{unlock:yellowDefaults()}:{days:r.days}),priority:r.priority,...(r.id==='ccc_top'?{stackWithCredit:true}:{}),...(r.id==='blue'?{steps:r.steps,onlyIfNotLower:true,asset:'inherit'}:{})}))};}
+  function defaults(){return {schemaVersion:1,name:'我的双模型策略',start:'2016-10-21',end:'2026-10-22',asset:'QQQ',bearGateEnabled:false,bearGateMethod:DEFAULT_BEAR_GATE_METHOD,revisionZeroGateReleaseEnabled:false,drawdownGateEnabled:false,cccStressBlueLimitEnabled:false,cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,momentum:momentumDefaults(),baseExposure:1,allowSynthetic:false,band:.05,costMultiplier:1,financingAnnualRate:FINANCING_RATE,rules:RULES.map(r=>({id:r.id,action:r.action,value:r.value,...(r.conditional?{unlock:yellowDefaults()}:{days:r.days}),priority:r.priority,...(r.id==='ccc_top'?{stackWithCredit:true}:{}),...(r.id==='blue'?{steps:r.steps,onlyIfNotLower:true,asset:'inherit'}:{})}))};}
   function validate(input,data){
     if(!input||input.schemaVersion!==1)throw new Error('自定义设置版本无效。');
     const c=copy(input);
@@ -144,6 +184,8 @@
     c.name=c.name.trim();c.financingAnnualRate=FINANCING_RATE;delete c.toolMode;
     c.bearGateEnabled=c.bearGateEnabled===undefined?(c.bear200Enabled===undefined?false:c.bear200Enabled):c.bearGateEnabled;
     if(typeof c.bearGateEnabled!=='boolean')throw new Error('熊市闸门开关无效。');
+    if(c.revisionZeroGateReleaseEnabled===undefined)c.revisionZeroGateReleaseEnabled=false;
+    if(typeof c.revisionZeroGateReleaseEnabled!=='boolean')throw new Error('盈利修正零点关闸开关无效。');
     if(c.bearGateMethod!==undefined&&(typeof c.bearGateMethod!=='string'||!Object.hasOwn(BEAR_GATE_METHODS,c.bearGateMethod)))throw new Error('熊市闸门方法无效。');
     c.cccStressBlueLimitEnabled=c.cccStressBlueLimitEnabled===undefined?false:c.cccStressBlueLimitEnabled;
     if(typeof c.cccStressBlueLimitEnabled!=='boolean')throw new Error('CCC压力位蓝点限制开关无效。');
@@ -295,6 +337,16 @@
       return cfg.baseExposure*rule.value;
     }
     const bearGate=cfg.bearGateEnabled?((cfg.bearGateMethod??'ma200')==='ensemble'?bearGateEnsemble(data,t):bearGate200(data,t)):null;
+    if(bearGate&&usesRevisionZero(cfg)){
+      if(!data.revisionZeroWindows)throw new Error('缺少盈利修正周度数据。');
+      const release=data.revisionZeroWindows[t];
+      if(release){
+        bearGate.revZeroOff=true;
+        bearGate.revZeroWasActive=bearGate.active;
+        bearGate.revZeroRelease=release;
+        bearGate.active=false;
+      }
+    }
     // The bear gate applies to ordinary long exposure. Bottom-fishing entries bypass it.
     const gateApplies=r=>bearGate?.active&&r?.id!=='yellow'&&r?.id!=='blue'&&!isBottomRule(r?.id)&&rawRuleExposure(r)>0;
     const beforeBrake=r=>gateApplies(r)?rawRuleExposure(r)*bearGate.multiplier:rawRuleExposure(r);
@@ -355,12 +407,13 @@
     if(bearGate?.method==='ensemble'){
       const b=bearGate,f=b.families;
       const votes=`200日线且均线下行 ${f.trend.bullish}/${f.trend.total}、收盘高于均线 ${f.ma.bullish}/${f.ma.total}、月线 ${f.monthly.bullish}/${f.monthly.total}、动量 ${f.momentum.bullish}/${f.momentum.total} 看多`;
-      reasons.unshift(`熊市闸门（四类投票）：${votes}${b.monthEnd?`（月线与动量按 ${b.monthEnd} 月末收盘判断）`:''}；乘数 = 四类看多比例的平均 = ${number(b.multiplier)}。${b.active?`常态多头 × ${number(b.multiplier)}；比较基准 ${number(b.baselineBefore)}× → ${number(b.baselineAfter)}×。${b.applied?'本次常态多头按乘数缩减，余款持有BIL。':'本次采用独立配置或原目标已非多头。'}`:'全部看多，不限制。'}${b.ready?'':' 部分子信号历史不足，暂按看多计。'} 黄点锁仓与空头配置保留；蓝点抄底仍按敞口比较及自定义优先级执行。次一交易日收盘成交；看多比例回升即按比例恢复。`);
+      reasons.unshift(`熊市闸门（四类投票）：${votes}${b.monthEnd?`（月线与动量按 ${b.monthEnd} 月末收盘判断）`:''}；乘数 = 四类看多比例的平均 = ${number(b.multiplier)}。${b.active?`常态多头 × ${number(b.multiplier)}；比较基准 ${number(b.baselineBefore)}× → ${number(b.baselineAfter)}×。${b.applied?'本次常态多头按乘数缩减，余款持有BIL。':'本次采用独立配置或原目标已非多头。'}`:b.revZeroOff?'处于零点释放窗口，不限制。':'全部看多，不限制。'}${b.ready?'':' 部分子信号历史不足，暂按看多计。'} 黄点锁仓与空头配置保留；蓝点抄底仍按敞口比较及自定义优先级执行。次一交易日收盘成交；看多比例回升即按比例恢复。`);
     }else if(bearGate){
       const b=bearGate;
-      const status=!b.ready?`可用 ${b.count} 个复权收盘数据，须完整221个交易日以比较当前200日均线与21个交易日前均线；当前不触发。`:`QQQ收盘 / 200日均线 = ${number(b.priceToMA*100)}%；当前均线 / 21个交易日前均线 = ${number(b.maToPastMA*100)}%。${b.active?'两项均低于100%，闸门条件命中。':'未同时低于100%，闸门未触发。'}`;
+      const status=!b.ready?`可用 ${b.count} 个复权收盘数据，须完整221个交易日以比较当前200日均线与21个交易日前均线；当前不触发。`:`QQQ收盘 / 200日均线 = ${number(b.priceToMA*100)}%；当前均线 / 21个交易日前均线 = ${number(b.maToPastMA*100)}%。${b.active||b.revZeroWasActive?'两项均低于100%，闸门条件命中。':'未同时低于100%，闸门未触发。'}`;
       reasons.unshift(`熊市闸门（同拟合·进取）：${status}${b.active?` 常态多头乘数为0；比较基准 ${number(b.baselineBefore)}× → ${number(b.baselineAfter)}×。${b.applied?'本次常态多头归零，余款持有BIL。':'本次采用独立配置或原目标已非多头。'}`:''} 黄点锁仓配置与空头配置保留；蓝点抄底仍按敞口比较及自定义优先级执行。次一交易日收盘成交；任一熊市条件不再满足即解除，其他规则状态继续更新。`);
     }
+    if(bearGate?.revZeroOff)reasons.push(revisionZeroReason(bearGate.revZeroRelease));
     if(bottomFishing)reasons.push('抄底仓位首次生效时，次一交易日收盘一次性调整至目标。熊市闸门跳过该仓位。');
     if(creditStack){
       const c=creditStack;
@@ -615,8 +668,9 @@
     if(max.value<0){const recovered=history.find(p=>p.date>=max.troughDate&&p.nav>=max.peakNav);max.recoveryDate=recovered?.date||null;}else max.recoveryDate=max.troughDate;
     return{cagr:(history.at(-1).nav/history[0].nav)**(1/years)-1,mdd:max.value,sharpe:vol>0?mean*252/vol:null,vol,mult:history.at(-1).nav/history[0].nav,turn_yr:sum(turnover.slice(1))/years,drawdown:max};
   }
-  function extendInputs(panel,extension,rates,vixTermRelease,config,gfsiSignals=panel.gfsiSignals,bbOas){
-    return withBbInputs(extendPanel(panel,extension,rates,vixTermRelease,config,gfsiSignals),config,bbOas);
+  function extendInputs(panel,extension,rates,vixTermRelease,config,gfsiSignals=panel.gfsiSignals,bbOas,revisionZero){
+    const data=extendPanel(panel,extension,rates,vixTermRelease,config,gfsiSignals);
+    return withRevisionZeroInputs(withBbInputs(data,config,bbOas),config,revisionZero);
   }
   function extendPanel(panel,extension,rates,vixTermRelease,config,gfsiSignals){
     const source={...panel,vixTermRelease,gfsiSignals,...(rates?{dgs30:{...rates.yieldsBp},meta:{...panel.meta,dgs30CSVHash:rates.csvSHA256}}:{})};
@@ -657,7 +711,7 @@
     const targetIndex=t=>Math.min(t,signalEnd);
     for(let t=start-1;t<end;t++){const c=targets[targetIndex(t)].cccStressBlueLimit;if(c?.active&&c.originalExposure>0&&!c.ready)throw new Error(`${data.dates[targetIndex(t)]} CCC压力位蓝点限制缺少 ${c.monitorAsset} 完整10个有效日收益，请补全数据后重试。`);}
     const bil=data.symbols.findIndex(s=>s.symbol==='BIL'),qi=data.symbols.findIndex(s=>s.symbol==='QQQ'),turnover=[],history=[],benchmark=[],points={},trades=[];
-    let h=targets[targetIndex(start-1)].weights.slice(),benchmarkNav=1,limitedDays=0,syntheticDays=0,costPaid=0,rebalanceDays=0,financingDays=0,financingInterestPaid=0,bearGateDays=0,bearGateAppliedDays=0,cccStressBlueLimitDays=0,drawdownGateDays=0,drawdownGateAppliedDays=0;
+    let h=targets[targetIndex(start-1)].weights.slice(),benchmarkNav=1,limitedDays=0,syntheticDays=0,costPaid=0,rebalanceDays=0,financingDays=0,financingInterestPaid=0,bearGateDays=0,bearGateAppliedDays=0,revZeroReleaseDays=0,cccStressBlueLimitDays=0,drawdownGateDays=0,drawdownGateAppliedDays=0;
     for(let t=start;t<=end;t++){
       const target=targets[targetIndex(t-1)],date=data.dates[t];let rebalanced=false,turn=0,financingInterest=0;
       if(t>start){
@@ -692,6 +746,7 @@
       if(target.drawdownGate?.applied)drawdownGateAppliedDays++;
       if(target.bearGate?.active)bearGateDays++;
       if(target.bearGate?.applied)bearGateAppliedDays++;
+      if(t-1<=signalEnd&&target.bearGate?.revZeroWasActive)revZeroReleaseDays++;
       if(target.cccStressBlueLimit?.applied)cccStressBlueLimitDays++;
       if(target.limited)limitedDays++;
       if(weights.some((w,j)=>w>1e-9&&data.symbols[j].synthetic))syntheticDays++;
@@ -703,8 +758,8 @@
     }
     const metrics=stats(history,turnover),benchmarkMetrics=stats(benchmark,turnover.map(()=>0));
     return{config:cfg,range:{start:data.dates[start],end:data.dates[end]},history,benchmark,metrics,benchmarkMetrics,gfsiDates:hasGfsiCoverage(data.gfsiSignals,cfg.start)
-      ?data.dates.slice(start,end+1).filter(date=>Object.hasOwn(data.gfsiSignals.events,date)):[],details:{points,trades},audit:{inputHash:data.meta.inputHash,...(usesBb(cfg)?{bbCSVHash:data.bbCSVHash}:{}),...(usesGfsi(cfg)?{gfsiSignalDates:Object.keys(data.gfsiSignals.events).filter(date=>date<=cfg.end).sort()}:{}),...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),days:history.length,bearGateDays,bearGateAppliedDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
+      ?data.dates.slice(start,end+1).filter(date=>Object.hasOwn(data.gfsiSignals.events,date)):[],details:{points,trades},audit:{inputHash:data.meta.inputHash,...(usesBb(cfg)?{bbCSVHash:data.bbCSVHash}:{}),...(usesGfsi(cfg)?{gfsiSignalDates:Object.keys(data.gfsiSignals.events).filter(date=>date<=cfg.end).sort()}:{}),...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),...(usesRevisionZero(cfg)?{revisionZero:data.revisionZeroSource}:{}),days:history.length,bearGateDays,bearGateAppliedDays,revZeroReleaseDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
   }
   function readings(data,cfg={}){return Object.fromEntries(data.dates.flatMap((d,i)=>{const v=data.readings[i],mask=data.signals[i];return v?[[d,{temperature:v[0],tdc:v[1],creditSpread:v[2],creditMA200:v[3],creditPercentile:v[4],creditSourceDate:v[5],creditStress:!!(mask&(1<<7)),creditAbove:!!(effectiveMask(data,cfg,i)&ABOVE_MASK),...(usesBb(cfg)?{creditAboveRaw:!!(mask&ABOVE_MASK),bb:data.bbReadings[i]}:{})}]]:[];}));}
-  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,usesGfsi,hasGfsiCoverage,usesBb,withBbInputs,bbReason,isBottomRule,resolveTarget,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
+  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,usesGfsi,hasGfsiCoverage,usesBb,withBbInputs,bbReason,usesRevisionZero,revisionZeroEvents,withRevisionZeroInputs,revisionZeroReason,isBottomRule,resolveTarget,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
 })(typeof window!=='undefined'?window:globalThis);

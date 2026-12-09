@@ -92,6 +92,7 @@
       const original=source.find(r=>r.startsWith(base+'：'))||'',window=original.match(/信号日 (\d{4}-\d{2}-\d{2})，有效 (\d+) 个交易日/);
       reasons.push(`${base}：${action}${window?`（${window[1]}起，${window[2]}日窗口）`:''}。`);
     }else reasons.push(base==='常态'?`常态配置：${detail.selection}，目标 ${x(detail.targetExposure)}。`:`生效规则：${base}。`);
+    if(detail.bearGate?.revZeroOff)reasons.push(root.CustomBacktest.revisionZeroReason(detail.bearGate.revZeroRelease));
     if(partialGate)reasons.push(`熊市闸门（四类投票）：常态多头 × ${n(detail.bearGate.multiplier)}。`);
     const blueMode=rules.find(r=>r.id==='blue')?.asset??'inherit';
     const usesMomentum=ladder?.selected?(blueMode==='momentum'||(blueMode==='inherit'&&config.asset==='momentum')):config.asset==='momentum';
@@ -146,12 +147,12 @@
       reasons.push('退出 CCC 见顶与信用状态的累乘配置。');
     }
     const oldBear=previous.bearGate,bear=detail.bearGate;
-    if(oldBear?.applied&&bear?.method==='ensemble'){
+    if(!bear?.revZeroOff&&oldBear?.applied&&bear?.method==='ensemble'){
       const next=bear.applied?bear.multiplier:1;
       if((bear.applied||!bear.active)&&oldBear.multiplier!==next){
         reasons.push(`熊市闸门看多票占比变化，常态多头乘数 ${multiple(oldBear.multiplier)} → ${multiple(next)}。`);
       }
-    }else if(oldBear?.applied&&bear?.ready&&!bear.active){
+    }else if(!bear?.revZeroOff&&oldBear?.applied&&bear?.ready&&!bear.active){
       reasons.push(`熊市闸门解除，${bear.below?'200 日均线停止下行':'QQQ 收盘不再低于 200 日均线'}。`);
     }
     const gate=detail.drawdownGate;
@@ -222,6 +223,7 @@
         ?`<div class="hover-exposure">规则目标敞口 <strong>${multiple(prior)} → ${multiple(next)}</strong></div>`:'';
       const transitions=positionChangeReasons(detail,customConfig,change);
       reasons=driftOnly?transitions:[...transitions,...evidence];
+      if(driftOnly&&detail.bearGate?.revZeroOff)reasons.push(root.CustomBacktest.revisionZeroReason(detail.bearGate.revZeroRelease));
       if(driftOnly&&detail.bb)reasons.push(root.CustomBacktest.bbReason(detail.bb));
       html+=`<div class="hover-basis-title">仓位变动原因 · ${signalTitle}</div><div class="hover-exposure">成交敞口 <strong>${multiple(trade.exposureBefore)} → ${multiple(trade.exposureAfter)}</strong>${stateChange}</div>${targetChange}`;
     }

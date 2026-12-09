@@ -9,6 +9,7 @@ import {advanceLedger,queueTargets,publicLedger} from '../lib/forward-ledger.js'
 import {latestModels} from '../worker/index.js';
 import {extendDgs30} from './dgs30.mjs';
 import {refreshBbOas,validateBbAsset} from './bb-oas.mjs';
+import {previousReportFriday,refreshRevisionZero,validateRevisionZeroAsset} from './revision-zero.mjs';
 import {extendResearchHistory,portfolioTarget} from '../lib/research-history.js';
 import {customHistory,customMarketInput,customSignalInput,registeredBbInputs,validationHistory} from '../lib/validation-history.js';
 import '../public/custom-backtest.js';
@@ -29,6 +30,8 @@ const gfsiPath='public/gfsi-signals.json';
 let gfsiSignals=await read(gfsiPath).catch(()=>null);
 const bbPath='public/bb-oas.json';
 let bbOas=await read(bbPath).then(validateBbAsset).catch(()=>null);
+const revisionZeroPath='public/revision-zero.json';
+let revisionZero=await read(revisionZeroPath).then(validateRevisionZeroAsset).catch(()=>null);
 const version=seed.researchVersion;
 const sameRelease=prior?.data?.meta?.researchVersion===version;
 try{
@@ -53,6 +56,13 @@ try{
   }catch(error){
     status.warnings.push('BB 利差更新失败，沿用已有数据。'+error.message);
   }
+  try{
+    const updated=await refreshRevisionZero(nativeFetch,revisionZero);
+    if(updated!==revisionZero)await save(revisionZeroPath,updated);
+    revisionZero=updated;
+  }catch(error){
+    status.warnings.push('盈利修正更新失败，沿用已有数据。'+error.message);
+  }
   if(C.hasGfsiCoverage(gfsiUpdate,gfsiSignals?.through??'2000-01-01')){
     if(gfsiUpdate.sourceRevision!==gfsiSignals?.sourceRevision)await save(gfsiPath,gfsiUpdate);
     gfsiSignals=gfsiUpdate;
@@ -65,6 +75,10 @@ try{
   const evidence={observedAt,marketFetchedAt:market.fetchedAt,sources:remote.sources,modelRows:remote.rows.filter(r=>r.date>(state.checkpoint?.date||'2026-10-22')),marketRows:market.rows.filter(r=>r.date>=(state.strategies.map(s=>s.lastDate).filter(Boolean).sort()[0]||config.startDate))};
   if(C.usesGfsi(config.custom))evidence.gfsiSignals=gfsiSignals;
   if(C.usesBb(config.custom))evidence.bbOas={commitSHA:bbOas?.commitSHA,csvSHA256:bbOas?.csvSHA256,through:bbOas?.through};
+  if(C.usesRevisionZero(config.custom)&&revisionZero){
+    const {commitSHA,htmlSHA256,through}=revisionZero;
+    evidence.revisionZero={commitSHA,htmlSHA256,through};
+  }
   const sourceHash=hash(evidence);
   // Value existing positions before observing new targets: late inputs never create past trades.
   state=advanceLedger(state,market.rows,{observedAt,sourceHash});
@@ -106,7 +120,7 @@ try{
     panel.meta.end=panel.dates.at(-1);
     // Registered v1 rules predate the comparison switch; pin their original behavior.
     // Browser defaults can change without silently changing a running strategy version.
-    const registered={cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)};
+    const registered={cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,revisionZeroGateReleaseEnabled:false,...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)};
     if(C.usesTriangle(registered)){
       panel.vixTermRelease=vixTermRelease??await read('public/vix-term-release.json');
     }
@@ -125,10 +139,17 @@ try{
       if(!source){
         status.warnings.push('BB 利差未覆盖最新 CCC 源观测日，已登记自定义策略暂缓产生新目标。');
       }else{
-        const custom=C.validate({...registered,end:panel.meta.end},source),memory=C.RULES.map(()=>-1e9);let latest;
+        if(C.usesRevisionZero(registered)){
+          const friday=previousReportFriday(panel.meta.end);
+          if(friday>(revisionZero?.through??''))status.warnings.push('盈利修正周报未更新到 '+friday);
+        }
+        const custom=C.validate({...registered,end:panel.meta.end},source);
+        if(!revisionZero)custom.revisionZeroGateReleaseEnabled=false;
+        const inputs=C.withRevisionZeroInputs(source,custom,revisionZero),memory=C.RULES.map(()=>-1e9);
         const last=panel.dates.length-1;
-        for(let t=0;t<=last;t++)latest=C.resolveTarget(source,custom,t,memory,t===last);
-        targets[config.customId||'custom-momentum']=C.publishedTarget(source,last,latest,hash(config.custom));
+        let latest;
+        for(let t=0;t<=last;t++)latest=C.resolveTarget(inputs,custom,t,memory,t===last);
+        targets[config.customId||'custom-momentum']=C.publishedTarget(inputs,last,latest,hash(config.custom));
       }
     }
     state=queueTargets(state,targets,new Date().toISOString());
@@ -169,7 +190,7 @@ if(researchHistory&&registration){
       read('public/dgs30.json'),vixTermRelease??read('public/vix-term-release.json')
     ]);
     const extension=customHistory(panel,researchHistory,state.customRows??[],market?.rows??[],customExtension);
-    const updated=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,registration,gfsiSignals,bbOas);
+    const updated=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,registration,gfsiSignals,bbOas,revisionZero);
     customExtension=extension;
     validation=updated;
   }catch(error){

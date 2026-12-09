@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {registerCustomVersion,configDigest} from '../lib/custom-registration.js';
 import {advanceLedger,queueTargets,publicLedger} from '../lib/forward-ledger.js';
 import {extendDgs30} from './dgs30.mjs';
+import {validateRevisionZeroAsset} from './revision-zero.mjs';
 import {registeredBbInputs} from '../lib/validation-history.js';
 import '../public/custom-backtest.js';
 const C=globalThis.CustomBacktest,args=Object.fromEntries(process.argv.slice(2).reduce((a,x,i,all)=>i%2===0?[...a,[x.replace(/^--/,''),all[i+1]]]:a,[]));
@@ -51,13 +52,14 @@ if(C.usesTriangle(document.config)||C.usesTriangle(config.custom))panel.vixTermR
 if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))panel.gfsiSignals=await read('public/gfsi-signals.json');
 const bbConfig=C.usesBb(document.config)?document.config:config.custom;
 const bbOas=C.usesBb(bbConfig)?await read('public/bb-oas.json'):null;
-const frozen=C.withBbInputs(panel,bbConfig,bbOas);
+const revisionZero=C.usesRevisionZero(document.config)?await read('public/revision-zero.json').then(validateRevisionZeroAsset):null;
+const frozen=C.withRevisionZeroInputs(C.withBbInputs(panel,bbConfig,bbOas),document.config,revisionZero);
 const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
 const custom={...validated,rules:validated.rules.filter(rule=>!C.isBottomRule(rule.id)||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
 // Legacy exports omitted these false switches. Preserve their version digest on re-import.
-for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled']){
+for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled','revisionZeroGateReleaseEnabled']){
   if(!Object.hasOwn(sourceCopy,key))delete custom[key];
 }
 if(C.usesDgs30(custom)){
@@ -89,14 +91,15 @@ if(C.usesTriangle(custom)){
   if(C.hasTriangleCoverage(live.vixTermRelease,panel.meta.end))panel.vixTermRelease=live.vixTermRelease;
 }
 const extended=registeredBbInputs(panel,custom,extra,C.usesBb(custom)?(await read('public/daily-live.json')).customHistory:null,bbOas);
-const resolved=C.validate({...custom,end:panel.meta.end},extended),memory=C.RULES.map(()=>-1e9);
+const inputs=C.withRevisionZeroInputs(extended,custom,revisionZero);
+const resolved=C.validate({...custom,end:panel.meta.end},inputs),memory=C.RULES.map(()=>-1e9);
 const old=previous.strategies.find(s=>s.id===(config.customId||'custom-momentum'));
 const replayDates=new Set(args['replay-previous']==='true'?old?.points.map(p=>p.signalDate):[]);
 const targets=new Map(),version=configDigest(custom);
 let latest;
 for(let t=0;t<panel.dates.length;t++){
   const signalDate=panel.dates[t],publish=replayDates.has(signalDate)||t===panel.dates.length-1;
-  const target=C.resolveTarget(extended,resolved,t,memory,publish);
+  const target=C.resolveTarget(inputs,resolved,t,memory,publish);
   if(!publish)continue;
   latest=C.publishedTarget(panel,t,target,version);
   targets.set(signalDate,latest);
@@ -111,6 +114,7 @@ if(args['replay-previous']==='true'){
 }
 result.state=queueTargets(result.state,{[args.id]:latest},args.at);
 if(C.usesGfsi(custom))result.audit.gfsiSignalDates=backtest.audit.gfsiSignalDates;
+if(C.usesRevisionZero(custom))result.audit.revisionZero=backtest.audit.revisionZero;
 result.audit.inputHash=document.inputHash;result.audit.backtestMetricsVerified=true;result.audit.initialTarget=result.state.strategies.find(s=>s.id===args.id).pending;
 await mkdir('tracking/registrations',{recursive:true});await save('tracking/registrations/'+args.id+'.json',result.audit);await save('tracking/config.json',result.config);await save('tracking/state.json',result.state);await save('public/forward.json',publicLedger(result.state,result.state.lastCheck));
 console.log(JSON.stringify({id:args.id,name:custom.name,startDate:args.start,registeredAt:args.at,configVersion:configDigest(custom),previousPointsPreserved:result.audit.previousPointsCount,initialSignal:result.audit.initialTarget.signalDate,initialWeights:result.audit.initialTarget.weights,backtestMetricsVerified:true}));
