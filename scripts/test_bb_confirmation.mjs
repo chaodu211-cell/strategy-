@@ -75,6 +75,9 @@ assert.deepEqual(point(exits,201).warningExit.rules,['blue'],'Confirmation creat
 
 const pressure=structuredClone(panel);
 pressure.signals.fill(1<<7,208,215);
+const choppy=structuredClone(pressure);
+// Volatile but rising QQQ: the close stays above its 10-day average and the cap still binds.
+for(let i=190;i<dates.length;i++)pressure.returns[i]=[i%2?.03:-.01,0,0];
 const cap={...structuredClone(config),cccStressBlueLimitEnabled:true,[release]:true};
 setRule(cap,'ccc_stress',{action:'scale',value:.8});
 const falling=structuredClone(asset);
@@ -83,6 +86,11 @@ const released=execute(cap,falling,pressure);
 const fallingDay=point(released,210),flatDay=point(execute(cap,asset,pressure),210);
 assert.equal(fallingDay.winningRule,'ccc_stress');
 assert.equal(fallingDay.bb.falling,true);assert.equal(fallingDay.bb.capReleased,true);
+assert.equal(fallingDay.cccStressBlueLimit.qqqAboveMa10,true);
+const falling10=point(execute(cap,falling,choppy),210);
+assert.equal(falling10.bb.falling,true);assert.equal(falling10.cccStressBlueLimit.qqqAboveMa10,false);
+assert.equal(falling10.bb.capReleased,false,'A BB rollover with QQQ below its 10-day average keeps the cap');
+assert.equal(falling10.cccStressBlueLimit.applied,true);
 assert.equal(fallingDay.targetExposure,fallingDay.cccStressBlueLimit.originalExposure);
 assert.ok(Math.abs(fallingDay.targetExposure-2.4)<1e-12,'Stress multiplier still applies');
 assert.equal(flatDay.bb.falling,false);assert.equal(flatDay.cccStressBlueLimit.applied,true);
@@ -154,8 +162,8 @@ const vixInput=C.hasTriangleCoverage(live.vixTermRelease,vix.through)?live.vixTe
 const exeter=read('tracking/config.json').custom;
 const chao=read('tracking/registrations/custom-chao-1-combined.json').configSnapshot;
 const cases=[
-  [exeter,[[78.9,-36.4,1.45],[87.5,-37.5,1.51],[82.2,-37.6,1.47],[91.0,-37.6,1.53]],'1399477bf5866f3b56b20f10dc3f5c47e13bc43d31eca2e8564eec8d4ca07eee'],
-  [chao,[[67.7,-47.5,1.38],[78.2,-47.5,1.45],[69.8,-46.2,1.40],[80.4,-46.2,1.46]],'efc0e96c1b5e1a3bf0d8a0092068334e1d530176363809ddf3ae7a31da4345b3']
+  [exeter,[[78.9,-36.4,1.45],[87.5,-37.5,1.51],[81.9,-38.3,1.47],[90.7,-38.3,1.53]],'1399477bf5866f3b56b20f10dc3f5c47e13bc43d31eca2e8564eec8d4ca07eee'],
+  [chao,[[67.7,-47.5,1.38],[78.2,-47.5,1.45],[69.6,-47.5,1.41],[80.2,-47.5,1.47]],'efc0e96c1b5e1a3bf0d8a0092068334e1d530176363809ddf3ae7a31da4345b3']
 ];
 for(const [registered,expected,legacyHash] of cases){
   for(const [index,[cagr,mdd,sharpe]] of expected.entries()){

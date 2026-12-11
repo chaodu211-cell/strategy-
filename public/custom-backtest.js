@@ -132,7 +132,7 @@
   function bbReason(bb){
     const value=v=>v===null?'缺失':number(v)+'%';
     const confirmation=bb.ma200===null?'未就绪，按确认处理':bb.confirmed?'是':'否';
-    return `BB ${value(bb.value)} · BB200 ${value(bb.ma200)} · BB10 ${value(bb.ma10)}。确认 ${confirmation}，回落 ${bb.falling?'是':'否'}。因BB未确认跳过高于线规则：${bb.aboveSkipped?'是':'否'}。因BB回落解除封顶：${bb.capReleased?'是，保留原目标':'否'}。`;
+    return `BB ${value(bb.value)} · BB200 ${value(bb.ma200)} · BB10 ${value(bb.ma10)}。确认 ${confirmation}，回落 ${bb.falling?'是':'否'}。因BB未确认跳过高于线规则：${bb.aboveSkipped?'是':'否'}。因BB回落且纳指高于10日线解除封顶：${bb.capReleased?'是，保留原目标':'否'}。`;
   }
   function hasGfsiCoverage(series,end){
     return /^[0-9a-f]{40}$/.test(series?.sourceRevision||'')&&DATE.test(series.through||'')&&series.through>=end&&
@@ -189,7 +189,7 @@
     if(c.bearGateMethod!==undefined&&(typeof c.bearGateMethod!=='string'||!Object.hasOwn(BEAR_GATE_METHODS,c.bearGateMethod)))throw new Error('熊市闸门方法无效。');
     c.cccStressBlueLimitEnabled=c.cccStressBlueLimitEnabled===undefined?false:c.cccStressBlueLimitEnabled;
     if(typeof c.cccStressBlueLimitEnabled!=='boolean')throw new Error('CCC压力位蓝点限制开关无效。');
-    for(const [key,label] of [['cccAboveBbConfirmEnabled','高于200日线需BB确认'],['cccStressBbReleaseEnabled','BB回落解除压力位限制']]){
+    for(const [key,label] of [['cccAboveBbConfirmEnabled','高于200日线需BB确认'],['cccStressBbReleaseEnabled','BB回落且纳指高于10日线解除压力位限制']]){
       if(c[key]===undefined)c[key]=false;
       if(typeof c[key]!=='boolean')throw new Error(label+'开关无效。');
     }
@@ -441,7 +441,7 @@
     if(limited)reasons.push(`期望 ${number(requested)}×；按当时可交易工具与资金权重不超过100%的限制，限仓前可实现目标 ${number(originalExposure)}×，余款持BIL。`);
     if(cccStressBlueLimit){
       const c=cccStressBlueLimit,vol=c.ready?`${number(c.volatility*100)}%`:'不足10个有效日收益';
-      reasons.push(`CCC压力位蓝点限制：${c.active?'CCC极端压力（252日分位≥95）成立':'CCC极端压力未成立，本层不限制'}；监测当日默认标的（常态底层）${c.monitorAsset} 的10日年化实现波动率 ${vol}（复权日收益样本标准差 × √252，含信号日）。${c.active&&c.ready?`多头上限 min(3, 50% / ${vol}) = ${number(c.cap)}×；本层前目标 ${number(c.originalExposure)}× → 最终目标 ${number(c.exposure)}×。${c.applied?'已限制最终多头，蓝点优先级也不能越过此上限。':c.released?'BB回落，保留本层前目标。':'原目标无需降低。'}`:''} 压力解除即撤除此上限，目标回到其他规则结果，不等待账户净值修复；实际成交仍按次一交易日收盘及再平衡带执行。`);
+      reasons.push(`CCC压力位蓝点限制：${c.active?'CCC极端压力（252日分位≥95）成立':'CCC极端压力未成立，本层不限制'}；监测当日默认标的（常态底层）${c.monitorAsset} 的10日年化实现波动率 ${vol}（复权日收益样本标准差 × √252，含信号日）。${c.active&&c.ready?`多头上限 min(3, 50% / ${vol}) = ${number(c.cap)}×；本层前目标 ${number(c.originalExposure)}× → 最终目标 ${number(c.exposure)}×。${c.applied?'已限制最终多头，蓝点优先级也不能越过此上限。':c.released?'BB回落且纳指（QQQ）收盘高于10日均线，保留本层前目标。':'原目标无需降低。'}${c.qqqAboveMa10!==undefined&&c.active&&c.ready&&c.cap<c.originalExposure?` 解除封顶另需纳指（QQQ）收盘高于10日均线：${c.qqqAboveMa10===null?'数据不足，按不满足':c.qqqAboveMa10?'满足':'不满足'}。`:''}`:''} 压力解除即撤除此上限，目标回到其他规则结果，不等待账户净值修复；实际成交仍按次一交易日收盘及再平衡带执行。`);
     }
     if(bb)reasons.push(bbReason(bb));
     const finalWeight=tool?weights[tool.index]:0;
@@ -529,9 +529,25 @@
     const cap=ready?Math.min(3,volatility===0?Infinity:.5/volatility):null;
     const active=!!(data.signals[t]&(1<<7));
     const capped=active&&ready&&originalExposure>0?Math.min(originalExposure,cap):originalExposure;
-    const released=cfg.cccStressBbReleaseEnabled&&data.bbReadings[t].falling&&capped<originalExposure;
+    // Credit healing alone is not enough: a BB rollover while the Nasdaq-100 is still falling (2008-11)
+    // released 4x into a whipsaw. The release also needs the QQQ close above its 10-day average.
+    const qqqAboveMa10=cfg.cccStressBbReleaseEnabled?closeAboveMa10(data,t,'QQQ'):null;
+    const released=cfg.cccStressBbReleaseEnabled&&data.bbReadings[t].falling&&qqqAboveMa10===true&&capped<originalExposure;
     const exposure=released?originalExposure:capped;
-    return{enabled:true,active,ready,monitorAsset,monitorBasis:'default',window:10,riskBudget:.5,maxExposure:3,volatility,cap,originalExposure,exposure,applied:exposure<originalExposure-1e-12,creditSourceDate:data.readings?.[t]?.[5]??null,...(cfg.cccStressBbReleaseEnabled?{released}:{})};
+    return{enabled:true,active,ready,monitorAsset,monitorBasis:'default',window:10,riskBudget:.5,maxExposure:3,volatility,cap,originalExposure,exposure,applied:exposure<originalExposure-1e-12,creditSourceDate:data.readings?.[t]?.[5]??null,...(cfg.cccStressBbReleaseEnabled?{released,qqqAboveMa10}:{})};
+  }
+  // Close of row t against the simple average of the last 10 closes, rebuilt from adjusted daily returns.
+  // Null when the asset or any of the nine returns is missing.
+  function closeAboveMa10(data,t,symbol){
+    const index=data.symbols.findIndex(s=>s.symbol===symbol&&s.leverage===1);
+    if(index<0||t<9)return null;
+    let level=1,total=1;
+    for(let i=t-8;i<=t;i++){
+      const r=data.returns[i]?.[index];
+      if(typeof r!=='number'||!Number.isFinite(r))return null;
+      level*=1+r;total+=level;
+    }
+    return level>total/10;
   }
   // Match QQQ < MA200 && MA200 < MA200.shift(21). A common price
   // scale cancels in both comparisons; the two 200-close windows need 221 closes.

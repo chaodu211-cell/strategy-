@@ -249,7 +249,7 @@
       if(!lastResult)return;
       const rows=[['日期','信号日','净值','QQQ净值','持仓','现金权重（负数为融资负债）','底层敞口','实际调仓','生效规则','依据','本期融资利息（初始资金单位）','融资年利率','CCC压力位蓝点限制已启用','CCC极端压力','波动率监测标的（当日常态底层）','10日年化实现波动率','本层前目标敞口','压力期多头上限','本层后目标敞口','本层实际限制目标','CCC数据观察日','回撤闸已启用','回撤闸触发状态','回撤闸本次减半','回撤闸参考净值','回撤闸参考峰值','回撤闸参考回撤']];
       const showBb=C.usesBb(lastResult.config),yesNo=flag=>flag?'是':'否';
-      if(showBb)rows[0].push('BB观测日','BB（%）','BB200（%）','BB10（%）','BB高于线确认（未就绪按确认）','BB回落','CCC原始高于线','CCC采用的高于线状态','BB未确认跳过高于线规则','BB回落解除封顶');
+      if(showBb)rows[0].push('BB观测日','BB（%）','BB200（%）','BB10（%）','BB高于线确认（未就绪按确认）','BB回落','CCC原始高于线','CCC采用的高于线状态','BB未确认跳过高于线规则','BB回落且纳指高于10日线解除封顶');
       for(const p of lastResult.history){const d=lastResult.details.points[p.date];rows.push([p.date,d.signalDate,p.nav,d.benchmarkNav,d.holdings.map(([s,w])=>`${s} ${(w*100).toFixed(4)}%`).join(' / '),d.cash,d.exposure,d.rebalanced?'是':'否',d.state,d.reasons.join(' '),d.financingInterest,d.financingAnnualRate,d.cccStressBlueLimit?'是':'否',d.cccStressBlueLimit?.active?'是':'否',d.cccStressBlueLimit?.monitorAsset??'',d.cccStressBlueLimit?.volatility??'',d.cccStressBlueLimit?.originalExposure??'',d.cccStressBlueLimit?.active?d.cccStressBlueLimit.cap??'':'',d.cccStressBlueLimit?.exposure??'',d.cccStressBlueLimit?.applied?'是':'否',d.cccStressBlueLimit?.creditSourceDate??'',d.drawdownGate?'是':'否',d.drawdownGate?.active?'是':'否',d.drawdownGate?.applied?'是':'否',d.drawdownGate?.referenceNAV??'',d.drawdownGate?.peak??'',d.drawdownGate?.drawdown??'']);
         if(showBb){
           const b=d.bb;

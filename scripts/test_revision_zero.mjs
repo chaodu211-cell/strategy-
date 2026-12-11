@@ -126,14 +126,15 @@ function backtest(enabled){
 }
 
 const off=backtest(false),on=backtest(true);
-// Captured from unmodified 7417fa9 using the same Exeter settings and fixed date range.
+// Captured from unmodified 7417fa9 using the same Exeter settings and fixed date range;
+// recaptured 2026-12-11 when the BB cap release began to require QQQ above its 10-day average.
 const hash=createHash('sha256');
 for(const [date,p] of Object.entries(off.details.points)){
   hash.update(JSON.stringify([date,p.nav,p.holdings,p.cash,p.targetHoldings,p.targetCash,p.exposure,p.targetExposure,p.reasons])+'\n');
 }
-assert.equal(hash.digest('hex'),'b278f7aaf0da06699c7fa3de786291db89e0e8e28a8036eb7fede6ab2a05b1c1');
+assert.equal(hash.digest('hex'),'7b05e5322a970da0775446a0e1fa17ba4630b35f8f964158dd1495bc5aa162c5');
 assert.equal(off.audit.revZeroReleaseDays,0);
-for(const [enabled,result,cagr,mdd,sharpe] of [[false,off,.908,-.376,1.53],[true,on,.980,-.384,1.58]]){
+for(const [enabled,result,cagr,mdd,sharpe] of [[false,off,.905,-.383,1.53],[true,on,.977,-.384,1.59]]){
   const actual=result.metrics;
   assert.ok(Math.abs(actual.cagr-cagr)<=.002);
   assert.ok(Math.abs(actual.mdd-mdd)<=.002);
