@@ -105,8 +105,15 @@ try{
       targets[s.id]={...portfolioTarget(s),configVersion:version};
     }
     const panel=await read('public/custom-inputs.json'),byMarket=new Map(market.rows.map((r,i)=>[r.date,{r,i}]));
+    const triangleSeries=C.usesTriangle(config.custom)?vixTermRelease??await read('public/vix-term-release.json'):null;
+    // The vix release is published a trading day after the fit model, and GFSI the morning after.
+    // A row past either could never yield a target, so the newest row would block every run and the
+    // strategy would keep an ever older target. Hold such rows until every input the rules read covers them.
+    const inputEnd=[C.usesTriangle(config.custom)&&(triangleSeries?.through??''),C.usesGfsi(config.custom)&&(gfsiSignals?.through??'')].filter(x=>x!==false).sort()[0];
     const extra=state.customRows||[],lastDate=extra.at(-1)?.date||panel.dates.at(-1);
-    for(const row of remote.rows.filter(r=>r.date>lastDate)){
+    const fresh=remote.rows.filter(r=>r.date>lastDate),held=inputEnd===undefined?[]:fresh.filter(r=>r.date>inputEnd);
+    if(held.length)status.warnings.push(`vix反转或 GFSI 仅覆盖到 ${inputEnd||'（缺失）'}，自定义策略暂缓追加 ${held.map(r=>r.date).join('、')}，按已覆盖的最新信号日产生目标。`);
+    for(const row of fresh.filter(r=>!held.includes(r))){
       const {r,i}=byMarket.get(row.date)||{};if(!r||i<1)throw new Error('自定义跟踪缺少连续行情');
       const expected=market.rows[i-1].date;
       if(expected!==(extra.at(-1)?.date||panel.dates.at(-1)))throw new Error('自定义信号缺日，停止追加目标 '+row.date);
@@ -122,7 +129,7 @@ try{
     // Browser defaults can change without silently changing a running strategy version.
     const registered={cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,revisionZeroGateReleaseEnabled:false,...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)};
     if(C.usesTriangle(registered)){
-      panel.vixTermRelease=vixTermRelease??await read('public/vix-term-release.json');
+      panel.vixTermRelease=triangleSeries;
     }
     if(C.usesGfsi(registered))panel.gfsiSignals=gfsiSignals;
     if(C.usesDgs30(registered)){
