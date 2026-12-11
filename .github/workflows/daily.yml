@@ -4,7 +4,8 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # 纽约时间：20:47 跟进最优拟合收盘后发布，04:57 和 07:53 盘前补查，12:07 跟进 CCC。
+    # 纽约时间：20:47 跟进最优拟合收盘后发布，04:57 和 07:53 盘前补查，12:07 跟进 CCC，
+    # 14:47 和 15:27 在收盘前补查午后才发布的 CCC，使信号赶上当日收盘成交。
     # 留出 Actions 排队、上游提交和 Pages 发布时间，账本按实际可用时间观察信号。
     - cron: "47 20 * * 1-5"
       timezone: "America/New_York"
@@ -13,6 +14,10 @@ on:
     - cron: "53 7 * * 1-5"
       timezone: "America/New_York"
     - cron: "7 12 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "47 14 * * 1-5"
+      timezone: "America/New_York"
+    - cron: "27 15 * * 1-5"
       timezone: "America/New_York"
 permissions:
   actions: read

@@ -174,8 +174,12 @@ async function loadCredit(fetchImpl,forceHead=false) {
   const raw=readSeries(oasText,'ccc_oas_pct'),nas=readSeries(nasText,'close');
   const observations=[...raw.keys()],observationDate=observations.at(-1),rawValue=raw.get(observationDate);
   if(ccc.latest.date!==observationDate||Math.abs(ccc.latest.v-rawValue)>1e-7)throw new Error('CCC 发布页与原始利差日期/读数不一致');
-  if(status.as_of!==dates.at(-1)||[...nas.keys()].at(-1)!==dates.at(-1))throw new Error('CCC 页面、运行状态与原始纳指日历不同步');
-  const series=computeCredit(raw,nas,data.params);
+  // ccc-spread adds each Nasdaq close before that day's ICE reading reaches FRED, so its page
+  // calendar may run ahead of the latest reading. Accept that state instead of rejecting the
+  // source; rows are limited to rowThrough below, so a carried-forward reading is never used.
+  const pageEnd=dates.at(-1);
+  if(!(observationDate<=status.as_of&&status.as_of<=pageEnd)||!([...nas.keys()].at(-1)>=pageEnd))throw new Error('CCC 页面、运行状态与原始纳指日历不同步');
+  const series=computeCredit(raw,new Map([...nas].filter(([date])=>date<=pageEnd)),data.params);
   for(let i=0;i<dates.length;i++) {
     const row=series[i];
     if(row.date!==dates[i])throw new Error('CCC 原始交易日历与页面不一致');
@@ -184,7 +188,11 @@ async function loadCredit(fetchImpl,forceHead=false) {
   }
   const failures=Object.entries(status.fetch||{}).filter(([,v])=>v.ok!==true);
   if(failures.length)warnings.push(`CCC 上游抓取未全部成功：${failures.map(([k])=>k).join('、')}。`);
-  return{data,status,series,raw,verified:true,source:{id:'ccc-spread',name:'CCC 利差',repo:CREDIT_REPO,url:SOURCE_URLS.creditPage,repositoryURL:`https://github.com/${CREDIT_REPO}`,commitSHA:sha,observationDate,publishedAt:data.generated||status.generated,calendarDate:dates.at(-1),upstreamFetchOk:!failures.length,health:failures.length||head.error?'degraded':'healthy',warnings}};
+  // Row D uses the CCC row of the previous trading day, so it may run one session past the
+  // latest reading and no further.
+  const observedIndex=series.findLastIndex(row=>row.date<=observationDate);
+  const rowThrough=series[observedIndex+1]?.date??series[observedIndex]?.date??null;
+  return{data,status,series,raw,rowThrough,verified:true,source:{id:'ccc-spread',name:'CCC 利差',repo:CREDIT_REPO,url:SOURCE_URLS.creditPage,repositoryURL:`https://github.com/${CREDIT_REPO}`,commitSHA:sha,observationDate,publishedAt:data.generated||status.generated,calendarDate:dates.at(-1),upstreamFetchOk:!failures.length,health:failures.length||head.error?'degraded':'healthy',warnings}};
 }
 
 function inputsRows(input) {
@@ -212,7 +220,7 @@ export async function loadRemoteSources(fetchImpl=fetch,marketInput=null) {
       if(!dateValid(market.date)||market.date<=lastDate)throw new Error('完整行情接口日期重复或非递增');lastDate=market.date;
       if(!plain(market.prices)||!Object.values(market.prices).every(v=>finite(v)&&v>0))throw new Error(`完整行情接口价格无效 ${market.date}`);
       const fit=fitRows.get(market.date),ci=creditDateIndex.get(market.date);
-      if(!fit||ci===undefined||ci<1||market.date>best.data.as_of)continue;
+      if(!fit||ci===undefined||ci<1||market.date>credit.rowThrough||market.date>best.data.as_of)continue;
       const lagged=credit.series[ci-1];
       if(![lagged.spread,lagged.ma200,lagged.percentile].every(finite))continue;
       rows.push({date:market.date,fit,credit:{...lagged},prices:market.prices,priceBasis:'adjusted',tradable:market.tradable||{},previousPrices:market.previousPrices});

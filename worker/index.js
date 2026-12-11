@@ -78,7 +78,7 @@ export async function produceLive(fetchImpl=fetch,previousData=null) {
       const seed=remote.marketRows?.length?rebaseSeed(LIVE_SEED,remote.marketRows):LIVE_SEED;
       const rows=remote.rows.filter(row=>row.date>LIVE_SEED.date);
       if(remote.best.input) {
-        const end=[remote.best.data.as_of,remote.credit.series.at(-1).date,remote.best.input.as_of].sort()[0];
+        const end=[remote.best.data.as_of,remote.credit.rowThrough??remote.credit.series.at(-1).date,remote.best.input.as_of].sort()[0];
         const expected=remote.best.rows.filter(row=>row.date>LIVE_SEED.date&&row.date<=end).map(row=>row.date);
         const actual=rows.filter(row=>row.date<=end).map(row=>row.date);
         if(JSON.stringify(expected)!==JSON.stringify(actual))throw new Error('完整输入存在交易日缺口，拒绝跨日跳算');
