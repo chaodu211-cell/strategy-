@@ -142,7 +142,10 @@ function computeCredit(raw,nas,params) {
   const dates=[...nas.keys()],observations=[...raw.keys()];let pos=-1;
   const observationDates=[],S=dates.map(date=>{while(pos+1<observations.length&&observations[pos+1]<=date)pos++;const d=observations[pos];observationDates.push(d||null);return d&&(Date.parse(date)-Date.parse(d))/86400000<=7?raw.get(d):null;});
   const N=dates.map(d=>nas.get(d)),ma=(values,n)=>values.map((_,i)=>{if(i<n-1)return null;let sum=0;for(let j=i-n+1;j<=i;j++){if(!finite(values[j]))return null;sum+=values[j];}return sum/n;});
-  const ma200=ma(S,params.top_ma),ma10=ma(S,params.bot_ma);
+  // top_ma is one window (the original 200) or a list whose simple means are averaged (180–220 since 2026-12-12).
+  const windows=Array.isArray(params.top_ma)?params.top_ma:[params.top_ma];
+  if(!windows.length||!windows.every(n=>Number.isInteger(n)&&n>1))throw new Error('CCC 均线窗口无效');
+  const means=windows.map(n=>ma(S,n)),ma200=S.map((_,i)=>means.every(m=>finite(m[i]))?means.reduce((sum,m)=>sum+m[i],0)/means.length:null),ma10=ma(S,params.bot_ma);
   const pct=S.map((value,i)=>{if(i<251||!finite(value))return null;let count=0;for(let j=i-251;j<=i;j++){if(!finite(S[j]))return null;if(S[j]<=value)count++;}return count*100/252;});
   const dd=N.map((value,i)=>i<125?null:value/Math.max(...N.slice(Math.max(0,i-251),i+1))-1);
   const topRaw=dates.map((_,i)=>i>0&&[S[i],S[i-1],ma200[i],ma200[i-1],dd[i]].every(finite)&&S[i]>ma200[i]&&S[i-1]<=ma200[i-1]&&dd[i]>=-params.top_near);
