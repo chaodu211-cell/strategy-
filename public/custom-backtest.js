@@ -153,6 +153,8 @@
     longBond:{series:'DGS30',lag:1,lookback:126,onBp:50,offBelowBp:40}
   };
   const DEFAULT_MOMENTUM_METHOD='combined';
+  // Optional lookback vote: five lookbacks around 126 each compare SOXX and QQQ, the majority decides.
+  const MOMENTUM_VOTE_LOOKBACKS=Object.freeze([105,116,126,137,147]);
   // Bear gate methods. A missing field keeps the original fitted-aggressive gate so
   // exported and registered settings replay unchanged; new browser defaults use the ensemble.
   const BEAR_GATE_METHODS=Object.freeze({
@@ -239,7 +241,11 @@
     if(data&&usesGfsi(c)&&!hasGfsiCoverage(data.gfsiSignals,signalEnd))throw new Error('GFSI 底部信号未覆盖所选回测结束日。');
     const method=c.momentum?.method;
     if(method!==undefined&&(typeof method!=='string'||!Object.hasOwn(MOMENTUM_METHODS,method)))throw new Error('动量选品方法无效。');
+    const lookbackVote=c.momentum?.lookbackVote;
+    if(lookbackVote!==undefined&&typeof lookbackVote!=='boolean')throw new Error('动量回看投票开关无效。');
     if(usesMomentum(c)||c.momentum===undefined||method!==undefined)c.momentum=momentumDefaults(method);
+    // Omitted when off, so settings exported before this switch keep their version digest.
+    if(lookbackVote===true)c.momentum.lookbackVote=true;
     return c;
   }
   function resolveTarget(data,cfg,t,last,explain=false){
@@ -280,7 +286,7 @@
       return {...rule,label:r.label,index,sourceIndex:last[i],state:!!r.state,active:enabled};
     }).filter(r=>r.active&&r.action!=='ignore').sort((a,b)=>b.priority-a.priority||a.index-b.index);
     const blueAsset=cfg.rules[2].asset??'inherit';
-    const momentum=usesMomentum(cfg)?momentumChoice(data,t,last,cfg.momentum?.method):null;
+    const momentum=usesMomentum(cfg)?momentumChoice(data,t,last,cfg.momentum?.method,cfg.momentum?.lookbackVote===true):null;
     const defaultAsset=cfg.asset==='momentum'?momentum.selection:cfg.asset;
     let warningExit=null;
     if(exit){
@@ -633,7 +639,7 @@
     const active=deltaBp===null?wasActive:deltaBp>=(wasActive?offBelowBp:onBp);
     return{active,deltaBp,observationDate,baselineDate};
   }
-  function momentumChoice(data,t,memory,method=DEFAULT_MOMENTUM_METHOD){
+  function momentumChoice(data,t,memory,method=DEFAULT_MOMENTUM_METHOD,vote=false){
     const {lookback,skip,weakness}=MOMENTUM,options=MOMENTUM_METHODS[method];
     const date=data.dates[t],previous=data.dates[t-1];
     const monthStart=!previous||date.slice(0,7)!==previous.slice(0,7);
@@ -643,8 +649,21 @@
       if(t>=lookback){
         const start=t-lookback,end=t-skip;
         const qqq=grossReturn(data,'QQQ',start,end),soxx=grossReturn(data,'SOXX',start,end);
-        if(soxx>qqq)m.monthlySelection='SOXX';
-        if(qqq>soxx)m.monthlySelection='QQQ';
+        if(vote){
+          let soxxVotes=0,counted=0;
+          for(const lb of MOMENTUM_VOTE_LOOKBACKS){
+            if(t<lb)continue;
+            counted++;
+            if(grossReturn(data,'SOXX',t-lb,end)>grossReturn(data,'QQQ',t-lb,end))soxxVotes++;
+          }
+          if(soxxVotes*2>counted)m.monthlySelection='SOXX';
+          if(soxxVotes*2<counted)m.monthlySelection='QQQ';
+          m.votes={SOXX:soxxVotes,of:counted};
+        }else{
+          if(soxx>qqq)m.monthlySelection='SOXX';
+          if(qqq>soxx)m.monthlySelection='QQQ';
+          delete m.votes;
+        }
         m.scores={QQQ:qqq-1,SOXX:soxx-1};
         m.decisionDate=date;
         m.from=data.dates[start];
@@ -665,7 +684,7 @@
       }
     }
     m.selection=m.monthlySelection==='SOXX'&&!m.weakness?.locked&&!active?'SOXX':'QQQ';
-    const monthly=m.scores?`月度动量（${m.decisionDate}）选 ${m.monthlySelection}，QQQ ${number(m.scores.QQQ*100)}%，SOXX ${number(m.scores.SOXX*100)}%`:'月度动量等待完整观察期';
+    const monthly=m.scores?`月度动量（${m.decisionDate}）选 ${m.monthlySelection}，QQQ ${number(m.scores.QQQ*100)}%，SOXX ${number(m.scores.SOXX*100)}%${m.votes?`，回看投票 SOXX ${m.votes.SOXX}/${m.votes.of}`:''}`:'月度动量等待完整观察期';
     const reasons=[`选品方法 ${options.label}`,monthly];
     if(options.weakness)reasons.push(m.weakness?`相对走弱（${m.weakness.date}）21日 ${number(m.weakness.shortChange*100)}%，63日 ${number(m.weakness.longChange*100)}%，${m.weakness.locked?'本月锁定 QQQ':'未触发'}`:'相对走弱未触发');
     if(m.bond){
@@ -777,5 +796,5 @@
       ?data.dates.slice(start,end+1).filter(date=>Object.hasOwn(data.gfsiSignals.events,date)):[],details:{points,trades},audit:{inputHash:data.meta.inputHash,...(usesBb(cfg)?{bbCSVHash:data.bbCSVHash}:{}),...(usesGfsi(cfg)?{gfsiSignalDates:Object.keys(data.gfsiSignals.events).filter(date=>date<=cfg.end).sort()}:{}),...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),...(usesRevisionZero(cfg)?{revisionZero:data.revisionZeroSource}:{}),days:history.length,bearGateDays,bearGateAppliedDays,revZeroReleaseDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
   }
   function readings(data,cfg={}){return Object.fromEntries(data.dates.flatMap((d,i)=>{const v=data.readings[i],mask=data.signals[i];return v?[[d,{temperature:v[0],tdc:v[1],creditSpread:v[2],creditMA200:v[3],creditPercentile:v[4],creditSourceDate:v[5],creditStress:!!(mask&(1<<7)),creditAbove:!!(effectiveMask(data,cfg,i)&ABOVE_MASK),...(usesBb(cfg)?{creditAboveRaw:!!(mask&ABOVE_MASK),bb:data.bbReadings[i]}:{})}]]:[];}));}
-  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,usesGfsi,hasGfsiCoverage,usesBb,withBbInputs,bbReason,usesRevisionZero,revisionZeroEvents,withRevisionZeroInputs,revisionZeroReason,isBottomRule,resolveTarget,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
+  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,MOMENTUM_VOTE_LOOKBACKS,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,usesGfsi,hasGfsiCoverage,usesBb,withBbInputs,bbReason,usesRevisionZero,revisionZeroEvents,withRevisionZeroInputs,revisionZeroReason,isBottomRule,resolveTarget,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
 })(typeof window!=='undefined'?window:globalThis);

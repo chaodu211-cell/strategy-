@@ -91,6 +91,7 @@
       }
       form.elements.namedItem('allowSynthetic').checked=c.allowSynthetic;
       method.value=c.momentum?.method??C.DEFAULT_MOMENTUM_METHOD;
+      $('#momentum-lookback-vote').checked=c.momentum?.lookbackVote===true;
       $('#bear-gate-enabled').checked=c.bearGateEnabled===true;
       $('#bear-gate-method').value=c.bearGateMethod??'ma200';
       $('#revision-zero-gate-release-enabled').checked=c.revisionZeroGateReleaseEnabled===true;
@@ -133,7 +134,7 @@
           onlyIfNotLower:$('#blue-only-if-not-lower').checked});
         return rule;
       });
-      return{schemaVersion:1,name:v('name'),asset:v('asset'),momentum:{method:method.value},
+      return{schemaVersion:1,name:v('name'),asset:v('asset'),momentum:{method:method.value,...($('#momentum-lookback-vote').checked?{lookbackVote:true}:{})},
         bearGateEnabled:$('#bear-gate-enabled').checked,bearGateMethod:$('#bear-gate-method').value,
         revisionZeroGateReleaseEnabled:$('#revision-zero-gate-release-enabled').checked,
         drawdownGateEnabled:$('#drawdown-gate-enabled').checked,cccStressBlueLimitEnabled:$('#ccc-stress-blue-limit-enabled').checked,

@@ -158,3 +158,24 @@ assert.ok(soxx&&weak&&rates,'The historical run exercises all three layers');
 assert.ok(run.details.trades.some(t=>['SOXL','USD','SOXX'].includes(t.symbol)));
 assert.ok(run.details.trades.every(t=>t.signalDate<t.date),'Targets still trade after the signal close');
 console.log(JSON.stringify({momentumThreeLayers:true,soxxDays:soxx,weaknessLockedDays:weak,bondFilterDays:rates}));
+
+// Lookback vote: five lookbacks each compare SOXX and QQQ; the majority decides.
+{
+  const voteReplay=data=>{const memory={};return data.dates.map((_,t)=>C.momentumChoice(data,t,memory,undefined,true));};
+  const m=dates.findIndex((d,i)=>i>=147&&d.slice(0,7)!==dates[i-1].slice(0,7));
+  // SOXX drops just before t-126, so lookbacks 137,147 see the drop (QQQ wins) while 105,116,126 do not (SOXX wins) → SOXX 3/5.
+  const mixed=panel(.001);
+  mixed.returns[m-130][1]=-.5;
+  const one=replay(mixed)[m],vote=voteReplay(mixed)[m];
+  assert.equal(one.monthlySelection,'SOXX');
+  assert.equal(vote.monthlySelection,'SOXX','Three of five lookbacks favour SOXX');
+  assert.deepEqual(vote.votes,{SOXX:3,of:5});
+  // Drop inside the 116 window too: only 105 favours SOXX → QQQ wins 4/5.
+  const minority=panel(.001);
+  minority.returns[m-110][1]=-.5;
+  const v2=voteReplay(minority)[m];
+  assert.equal(v2.monthlySelection,'QQQ','A majority for QQQ wins');
+  assert.deepEqual(v2.votes,{SOXX:1,of:5});
+  assert.equal(replay(minority)[m].votes,undefined,'Votes are recorded only when the switch is on');
+}
+console.log('momentum vote ok');
