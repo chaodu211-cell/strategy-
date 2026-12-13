@@ -8,12 +8,16 @@ const read = f => JSON.parse(readFileSync(new URL(f, ROOT), 'utf8'));
 const SRC = readFileSync(new URL('public/custom-backtest.js', ROOT), 'utf8');
 
 let inputs;
-export function frozenInputs() {
+const panels = new Map();
+// 历史信号输入；panelPath 不给时用 public/custom-inputs.json（可传旧版输入做跨版本对比）。
+export function frozenInputs(panelPath) {
   inputs ??= {
-    panel: read('public/custom-inputs.json'), rates: read('public/dgs30.json'), vix: read('public/vix-term-release.json'),
+    rates: read('public/dgs30.json'), vix: read('public/vix-term-release.json'),
     gfsi: read('public/gfsi-signals.json'), bb: read('public/bb-oas.json'), rz: read('public/revision-zero.json'),
   };
-  return inputs;
+  const key = panelPath ?? '';
+  if (!panels.has(key)) panels.set(key, panelPath ? JSON.parse(readFileSync(panelPath, 'utf8')) : read('public/custom-inputs.json'));
+  return {...inputs, panel: panels.get(key)};
 }
 
 // 读网站导出的设置文件（{config:{...}} 或直接是 config）。
@@ -66,6 +70,9 @@ export function loadEngine(knobs = {}) {
   s = replaceOnce(s, `return level>total/10;`, `return level>total/${Q};`);
   s = replaceOnce(s, `const short=values.map((_,t)=>mean(t,10));`, `const short=values.map((_,t)=>mean(t,${k.bb.short}));`);
   s = replaceOnce(s, `const ma200=mean(t,200),ma10=short[t],prior=short[t-3];`, `const ma200=mean(t,${k.bb.long}),ma10=short[t],prior=short[t-${k.bb.slope}];`);
+  // 回看投票的 5 个窗口随动量回看一起缩放（默认 126 时不变）
+  s = replaceOnce(s, `const MOMENTUM_VOTE_LOOKBACKS=Object.freeze([105,116,126,137,147]);`,
+    `const MOMENTUM_VOTE_LOOKBACKS=Object.freeze(${JSON.stringify([105, 116, 126, 137, 147].map(x => Math.max(1, Math.round(x * m.lookback / 126))))});`);
   s = replaceOnce(s, `const REVISION_ZERO_DAYS=63;`, `const REVISION_ZERO_DAYS=${k.rz};`);
   s = replaceOnce(s, `const FINANCING_RATE=.05;`, `const FINANCING_RATE=${k.fr};`);
   const ctx = {console, Date, Math, JSON, Number, Object, Array, Set, Map, WeakMap, Float64Array, Int8Array, Error, String, Boolean, isFinite, RegExp, Infinity, NaN, Symbol};
@@ -78,8 +85,8 @@ export function loadEngine(knobs = {}) {
   return C;
 }
 
-export function run(C, cfg, overrides = {}) {
-  const I = {...frozenInputs(), ...overrides};
+export function run(C, cfg, overrides = {}, panelPath) {
+  const I = {...frozenInputs(panelPath), ...overrides};
   const data = C.extendInputs(I.panel, null, I.rates, I.vix, cfg, I.gfsi, I.bb, I.rz);
   return C.run(data, {...cfg, end: cfg.end ?? data.meta.end});
 }

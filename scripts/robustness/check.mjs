@@ -5,21 +5,24 @@
 //   检验一个改动（基准 vs 候选，按五条标准判通过）：
 //     node scripts/robustness/check.mjs [--settings 基准.json] --set triangle.days=34 --set yellow.unlock.tdcThreshold=53
 //     node scripts/robustness/check.mjs --settings 基准.json --candidate 候选.json
+//   设置里的其他开关用 --cfg 改（值按 JSON 读），如 --cfg momentum.lookbackVote=true
+//   基准和候选可用不同的历史信号输入：--inputs 旧输入.json --candidate-inputs 新输入.json（默认都用 public/custom-inputs.json）
 //
 // 其他参数：--draws 500 --seed 20261212 --width 0.2 --split 2016-10-21 --out 目录 --workers N --quick
 // 不给 --settings 时用 tracking/config.json 里正在跟踪的配置。
 import {Worker} from 'node:worker_threads';
 import {availableParallelism} from 'node:os';
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
-import {readSettings, clone, rng, median, pct} from './lib.mjs';
+import {readSettings, clone, rng, median, pct, frozenInputs} from './lib.mjs';
 import {KNOBS, applyValues, grid} from './knobs.mjs';
 
 // ---------- 参数 ----------
-const argv = process.argv.slice(2), opt = {set: []};
+const argv = process.argv.slice(2), opt = {set: [], cfg: []};
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--quick') opt.quick = true;
   else if (a === '--set') opt.set.push(argv[++i]);
+  else if (a === '--cfg') opt.cfg.push(argv[++i]);
   else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i];
   else throw new Error(`看不懂的参数：${a}`);
 }
@@ -43,6 +46,16 @@ export const RULES = Object.freeze({
 const baseCfg = opt.settings ? readSettings(opt.settings) : clone(JSON.parse(readFileSync(new URL('tracking/config.json', ROOT), 'utf8')).custom);
 let candCfg = null, candValues = {};
 if (opt.candidate) candCfg = readSettings(opt.candidate);
+if (opt.cfg.length) {
+  candCfg ??= clone(baseCfg);
+  for (const s of opt.cfg) {
+    const at = s.indexOf('='), path = s.slice(0, at).split('.'), value = JSON.parse(s.slice(at + 1));
+    let x = candCfg;
+    for (const k of path.slice(0, -1)) x = x[k] ??= {};
+    x[path.at(-1)] = value;
+  }
+}
+if (opt['candidate-inputs'] && !candCfg) candCfg = clone(baseCfg);
 if (opt.set.length) {
   candCfg ??= clone(baseCfg);
   for (const s of opt.set) {
@@ -81,14 +94,14 @@ function currentValues(cfg, values) {
   for (const k of KNOBS) { const b = k.id in values ? values[k.id] : k.get(cfg); if (b !== undefined) v[k.id] = b; }
   return v;
 }
-function job(cfg, values) { const c = clone(cfg); const engine = applyValues(c, values); return {cfg: c, engine}; }
+function job(cfg, values, inputs) { const c = clone(cfg); const engine = applyValues(c, values); return {cfg: c, engine, inputs}; }
 
 // ---------- 细扫 + 联合扰动 ----------
-async function study(name, cfg, values) {
+async function study(name, cfg, values, inputs) {
   const cur = currentValues(cfg, values);
   const scanKnobs = KNOBS.filter(k => k.id in cur && (!opt.quick || k.id in candValues || ['triangle.days', 'yellow.unlock.tdcThreshold'].includes(k.id)));
-  const jobs = [job(cfg, values)], meta = [null];
-  for (const k of scanKnobs) for (const v of grid(k, cur[k.id])) { jobs.push(job(cfg, {...values, [k.id]: v})); meta.push({id: k.id, v}); }
+  const jobs = [job(cfg, values, inputs)], meta = [null];
+  for (const k of scanKnobs) for (const v of grid(k, cur[k.id])) { jobs.push(job(cfg, {...values, [k.id]: v}, inputs)); meta.push({id: k.id, v}); }
   const rand = rng(SEED), draws = [];
   for (let d = 0; d < DRAWS; d++) {
     const vals = {...values};
@@ -101,7 +114,7 @@ async function study(name, cfg, values) {
       if (k.max !== undefined) x = Math.min(k.max, x);
       vals[k.id] = x; vals[`${k.id}#raw`] = raw;
     }
-    draws.push(vals); jobs.push(job(cfg, vals)); meta.push({draw: d});
+    draws.push(vals); jobs.push(job(cfg, vals, inputs)); meta.push({draw: d});
   }
   const res = await runAll(jobs, name);
   const base = res[0], scans = {}, mc = [];
@@ -110,7 +123,8 @@ async function study(name, cfg, values) {
     if (m.id) (scans[m.id] ??= []).push({v: m.v, s});
     else if (s) mc.push(s);
   });
-  return {name, cur, base, scans, mc, draws: draws.map(d => Object.fromEntries(Object.entries(d).filter(([k]) => !k.includes('#'))))};
+  const panel = frozenInputs(inputs).panel;
+  return {name, cur, base, scans, mc, inputs: {path: inputs ?? 'public/custom-inputs.json', inputHash: panel.meta.inputHash, signalRevision: panel.meta.signalRevision}, draws: draws.map(d => Object.fromEntries(Object.entries(d).filter(([k]) => !k.includes('#'))))};
 }
 
 // ---------- 分析 ----------
@@ -149,8 +163,8 @@ function mcReport(st) {
 
 // ---------- 主流程 ----------
 const t0 = Date.now();
-const baseline = await study('基准', baseCfg, {});
-const candidate = candCfg ? await study('候选', candCfg, candValues) : null;
+const baseline = await study('基准', baseCfg, {}, opt.inputs);
+const candidate = candCfg ? await study('候选', candCfg, candValues, opt['candidate-inputs'] ?? opt.inputs) : null;
 await Promise.all(workers.map(w => w.terminate()));
 
 const knobIds = KNOBS.map(k => k.id).filter(id => id in baseline.cur);
@@ -185,7 +199,7 @@ const L = [];
 L.push(`# 鲁棒性检验报告`, '', `生成于 ${new Date().toISOString()}，用时 ${((Date.now() - t0) / 60000).toFixed(1)} 分钟。规则见 docs/robustness-check.md。`, '');
 L.push(`联合扰动 ±${WIDTH * 100}%，${DRAWS} 次，种子 ${SEED}；前后两半分界 ${SPLIT}。${opt.quick ? '**快速模式：只扫少数参数、抽样很少，结果不能用来下结论。**' : ''}`, '');
 const block = (st, ks, mc) => {
-  L.push(`## ${st.name}`, '', `全样本 ${f(st.base.full)}（年化 / 最大回撤 / 夏普），最大回撤区间 ${st.base.full.mddWindow.join(' → ')}`, '',
+  L.push(`## ${st.name}`, '', `历史信号输入：${st.inputs.path}（版本 ${st.inputs.signalRevision}，哈希 ${st.inputs.inputHash.slice(0, 12)}）`, '', `全样本 ${f(st.base.full)}（年化 / 最大回撤 / 夏普），最大回撤区间 ${st.base.full.mddWindow.join(' → ')}`, '',
     `前半 ${f(st.base.A)}；后半 ${f(st.base.B)}`, '',
     `联合扰动：年化中位数 ${pct(mc.cagr)}，夏普中位数 ${mc.sharpe.toFixed(3)}，回撤中位数 ${pct(mc.mdd)}，回撤 < −50% 的比例 ${pct(mc.tail)}（${mc.n} 次）`, '');
   const cl = ks.filter(k => k.cliff);
@@ -202,7 +216,10 @@ const block = (st, ks, mc) => {
 block(baseline, bKnobs, bMc);
 if (candidate) {
   block(candidate, cKnobs, cMc);
-  L.push(`## 判定：${verdict.pass ? '通过' : '不通过'}`, '', `改动：${verdict.changed.map(c => `${KNOBS.find(k => k.id === c.id).label} ${c.from} → ${c.to}`).join('；') || '（扫描参数之外的改动）'}`, '',
+  if (baseline.inputs.inputHash !== candidate.inputs.inputHash)
+    L.push('**基准和候选用的历史信号输入不同：下面的差异同时包含数据变化和参数变化，不只是参数改动的效果。**', '');
+  const cfgChanges = opt.cfg.length ? `；设置：${opt.cfg.join('、')}` : '';
+  L.push(`## 判定：${verdict.pass ? '通过' : '不通过'}`, '', `改动：${verdict.changed.map(c => `${KNOBS.find(k => k.id === c.id).label} ${c.from} → ${c.to}`).join('；') || '（扫描参数之外的改动）'}${cfgChanges}`, '',
     '| # | 标准 | 结果 | 数字 |', '|---|---|---|---|');
   for (const c of verdict.criteria) L.push(`| ${c.n} | ${c.name} | ${c.ok ? '过' : '**不过**'} | ${c.detail} |`);
   L.push('', '提醒：标准 5 的改善常常只是因为扰动范围不再碰到断崖——这是挪开参数的目的，但不是"以后会赚更多"的证据。', '');

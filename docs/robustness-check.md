@@ -14,6 +14,7 @@
 node scripts/robustness/check.mjs --settings 导出的设置.json
 
 # 检验一个改动：基准 vs 候选，按下面五条标准判通过
+# 设置里的其他开关用 --cfg（值按 JSON 读）；基准与候选可用不同的历史信号输入：--inputs 旧.json --candidate-inputs 新.json
 node scripts/robustness/check.mjs --settings 基准.json --set triangle.days=34 --set yellow.unlock.tdcThreshold=53
 node scripts/robustness/check.mjs --settings 基准.json --candidate 候选.json
 
