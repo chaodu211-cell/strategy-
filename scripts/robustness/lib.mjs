@@ -85,8 +85,13 @@ export function loadEngine(knobs = {}) {
   return C;
 }
 
-export function run(C, cfg, overrides = {}, panelPath) {
-  const I = {...frozenInputs(panelPath), ...overrides};
+// inputs：历史信号面板的路径（字符串），或 {panel, gfsi}（gfsi 为另一份 GFSI 信号文件的路径，如上游改动后的候选）。
+const gfsiFiles = new Map();
+function gfsiFile(path) { if (!gfsiFiles.has(path)) gfsiFiles.set(path, JSON.parse(readFileSync(path, 'utf8'))); return gfsiFiles.get(path); }
+export function run(C, cfg, overrides = {}, inputs) {
+  const panelPath = typeof inputs === 'object' && inputs ? inputs.panel : inputs;
+  const gfsi = typeof inputs === 'object' && inputs?.gfsi ? {gfsi: gfsiFile(inputs.gfsi)} : {};
+  const I = {...frozenInputs(panelPath), ...gfsi, ...overrides};
   const data = C.extendInputs(I.panel, null, I.rates, I.vix, cfg, I.gfsi, I.bb, I.rz);
   return C.run(data, {...cfg, end: cfg.end ?? data.meta.end});
 }

@@ -7,6 +7,7 @@
 //     node scripts/robustness/check.mjs --settings 基准.json --candidate 候选.json
 //   设置里的其他开关用 --cfg 改（值按 JSON 读），如 --cfg momentum.lookbackVote=true
 //   基准和候选可用不同的历史信号输入：--inputs 旧输入.json --candidate-inputs 新输入.json（默认都用 public/custom-inputs.json）
+//   GFSI 底部信号也可分开给：--gfsi 基准.json --candidate-gfsi 候选.json（默认都用 public/gfsi-signals.json）
 //
 // 其他参数：--draws 500 --seed 20261212 --width 0.2 --split 2016-10-21 --out 目录 --workers N --quick
 // 不给 --settings 时用 tracking/config.json 里正在跟踪的配置。
@@ -55,7 +56,7 @@ if (opt.cfg.length) {
     x[path.at(-1)] = value;
   }
 }
-if (opt['candidate-inputs'] && !candCfg) candCfg = clone(baseCfg);
+if ((opt['candidate-inputs'] || opt['candidate-gfsi']) && !candCfg) candCfg = clone(baseCfg);
 if (opt.set.length) {
   candCfg ??= clone(baseCfg);
   for (const s of opt.set) {
@@ -123,8 +124,8 @@ async function study(name, cfg, values, inputs) {
     if (m.id) (scans[m.id] ??= []).push({v: m.v, s});
     else if (s) mc.push(s);
   });
-  const panel = frozenInputs(inputs).panel;
-  return {name, cur, base, scans, mc, inputs: {path: inputs ?? 'public/custom-inputs.json', inputHash: panel.meta.inputHash, signalRevision: panel.meta.signalRevision}, draws: draws.map(d => Object.fromEntries(Object.entries(d).filter(([k]) => !k.includes('#'))))};
+  const panel = frozenInputs(inputs?.panel).panel;
+  return {name, cur, base, scans, mc, inputs: {path: inputs?.panel ?? 'public/custom-inputs.json', gfsi: inputs?.gfsi ?? 'public/gfsi-signals.json', inputHash: panel.meta.inputHash, signalRevision: panel.meta.signalRevision}, draws: draws.map(d => Object.fromEntries(Object.entries(d).filter(([k]) => !k.includes('#'))))};
 }
 
 // ---------- 分析 ----------
@@ -163,8 +164,9 @@ function mcReport(st) {
 
 // ---------- 主流程 ----------
 const t0 = Date.now();
-const baseline = await study('基准', baseCfg, {}, opt.inputs);
-const candidate = candCfg ? await study('候选', candCfg, candValues, opt['candidate-inputs'] ?? opt.inputs) : null;
+const baseInputs = {panel: opt.inputs, gfsi: opt.gfsi};
+const baseline = await study('基准', baseCfg, {}, baseInputs);
+const candidate = candCfg ? await study('候选', candCfg, candValues, {panel: opt['candidate-inputs'] ?? opt.inputs, gfsi: opt['candidate-gfsi'] ?? opt.gfsi}) : null;
 await Promise.all(workers.map(w => w.terminate()));
 
 const knobIds = KNOBS.map(k => k.id).filter(id => id in baseline.cur);
@@ -199,7 +201,7 @@ const L = [];
 L.push(`# 鲁棒性检验报告`, '', `生成于 ${new Date().toISOString()}，用时 ${((Date.now() - t0) / 60000).toFixed(1)} 分钟。规则见 docs/robustness-check.md。`, '');
 L.push(`联合扰动 ±${WIDTH * 100}%，${DRAWS} 次，种子 ${SEED}；前后两半分界 ${SPLIT}。${opt.quick ? '**快速模式：只扫少数参数、抽样很少，结果不能用来下结论。**' : ''}`, '');
 const block = (st, ks, mc) => {
-  L.push(`## ${st.name}`, '', `历史信号输入：${st.inputs.path}（版本 ${st.inputs.signalRevision}，哈希 ${st.inputs.inputHash.slice(0, 12)}）`, '', `全样本 ${f(st.base.full)}（年化 / 最大回撤 / 夏普），最大回撤区间 ${st.base.full.mddWindow.join(' → ')}`, '',
+  L.push(`## ${st.name}`, '', `历史信号输入：${st.inputs.path}（版本 ${st.inputs.signalRevision}，哈希 ${st.inputs.inputHash.slice(0, 12)}）；GFSI 底部信号：${st.inputs.gfsi}`, '', `全样本 ${f(st.base.full)}（年化 / 最大回撤 / 夏普），最大回撤区间 ${st.base.full.mddWindow.join(' → ')}`, '',
     `前半 ${f(st.base.A)}；后半 ${f(st.base.B)}`, '',
     `联合扰动：年化中位数 ${pct(mc.cagr)}，夏普中位数 ${mc.sharpe.toFixed(3)}，回撤中位数 ${pct(mc.mdd)}，回撤 < −50% 的比例 ${pct(mc.tail)}（${mc.n} 次）`, '');
   const cl = ks.filter(k => k.cliff);
@@ -216,7 +218,7 @@ const block = (st, ks, mc) => {
 block(baseline, bKnobs, bMc);
 if (candidate) {
   block(candidate, cKnobs, cMc);
-  if (baseline.inputs.inputHash !== candidate.inputs.inputHash)
+  if (baseline.inputs.inputHash !== candidate.inputs.inputHash || baseline.inputs.gfsi !== candidate.inputs.gfsi)
     L.push('**基准和候选用的历史信号输入不同：下面的差异同时包含数据变化和参数变化，不只是参数改动的效果。**', '');
   const cfgChanges = opt.cfg.length ? `；设置：${opt.cfg.join('、')}` : '';
   L.push(`## 判定：${verdict.pass ? '通过' : '不通过'}`, '', `改动：${verdict.changed.map(c => `${KNOBS.find(k => k.id === c.id).label} ${c.from} → ${c.to}`).join('；') || '（扫描参数之外的改动）'}${cfgChanges}`, '',
