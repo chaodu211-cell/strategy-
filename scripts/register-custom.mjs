@@ -59,7 +59,7 @@ const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
 const custom={...validated,rules:validated.rules.filter(rule=>!C.isBottomRule(rule.id)||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
 // Legacy exports omitted these false switches. Preserve their version digest on re-import.
-for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled','revisionZeroGateReleaseEnabled']){
+for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled','revisionZeroGateReleaseEnabled','gfsiAboveCapEnabled']){
   if(!Object.hasOwn(sourceCopy,key))delete custom[key];
 }
 if(C.usesDgs30(custom)){

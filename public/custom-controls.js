@@ -26,6 +26,7 @@
     function syncRows(){
       $('#revision-zero-gate-release-enabled').disabled=!$('#bear-gate-enabled').checked;
       $('#ccc-stress-bb-release-enabled').disabled=!$('#ccc-stress-blue-limit-enabled').checked;
+      $('#gfsi-above-cap-enabled').disabled=!$('#ccc-stress-blue-limit-enabled').checked;
       const monitorAsset=asset.value;
       $('#ccc-blue-limit-monitor').textContent=`当前监测：${monitorAsset==='momentum'?'动量选中的 QQQ / SOXX（每个信号日随常态选品结果变化）':monitorAsset}，由常态底层设置决定 · 10日年化实现波动率。`;
       const blueAsset=$('#rule-blue-asset');
@@ -99,6 +100,7 @@
       $('#ccc-stress-blue-limit-enabled').checked=c.cccStressBlueLimitEnabled===true;
       $('#ccc-above-bb-confirm-enabled').checked=c.cccAboveBbConfirmEnabled===true;
       $('#ccc-stress-bb-release-enabled').checked=c.cccStressBbReleaseEnabled===true;
+      $('#gfsi-above-cap-enabled').checked=c.gfsiAboveCapEnabled===true;
       for(const r of c.rules){
         const row=form.querySelector(`[data-custom-rule="${r.id}"]`);
         for(const key of ['action','value','days','priority']){
@@ -139,6 +141,7 @@
         revisionZeroGateReleaseEnabled:$('#revision-zero-gate-release-enabled').checked,
         drawdownGateEnabled:$('#drawdown-gate-enabled').checked,cccStressBlueLimitEnabled:$('#ccc-stress-blue-limit-enabled').checked,
         cccAboveBbConfirmEnabled:$('#ccc-above-bb-confirm-enabled').checked,cccStressBbReleaseEnabled:$('#ccc-stress-bb-release-enabled').checked,
+        gfsiAboveCapEnabled:$('#ccc-stress-blue-limit-enabled').checked&&$('#gfsi-above-cap-enabled').checked,
         baseExposure:Number(v('baseExposure')),band:Number(v('band'))/100,costMultiplier:Number(v('costMultiplier')),
         allowSynthetic:form.elements.namedItem('allowSynthetic').checked,rules};
     }

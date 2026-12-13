@@ -178,7 +178,7 @@
     const method=cfg.momentum?.method??DEFAULT_MOMENTUM_METHOD;
     return usesMomentum(cfg)&&MOMENTUM_METHODS[method]?.longBond===true;
   }
-  function defaults(){return {schemaVersion:1,name:'我的双模型策略',start:'2016-10-21',end:'2026-10-22',asset:'QQQ',bearGateEnabled:false,bearGateMethod:DEFAULT_BEAR_GATE_METHOD,revisionZeroGateReleaseEnabled:false,drawdownGateEnabled:false,cccStressBlueLimitEnabled:false,cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,momentum:momentumDefaults(),baseExposure:1,allowSynthetic:false,band:.05,costMultiplier:1,financingAnnualRate:FINANCING_RATE,rules:RULES.map(r=>({id:r.id,action:r.action,value:r.value,...(r.conditional?{unlock:yellowDefaults()}:{days:r.days}),priority:r.priority,...(r.id==='ccc_top'?{stackWithCredit:true}:{}),...(r.id==='blue'?{steps:r.steps,onlyIfNotLower:true,asset:'inherit'}:{})}))};}
+  function defaults(){return {schemaVersion:1,name:'我的双模型策略',start:'2016-10-21',end:'2026-10-22',asset:'QQQ',bearGateEnabled:false,bearGateMethod:DEFAULT_BEAR_GATE_METHOD,revisionZeroGateReleaseEnabled:false,drawdownGateEnabled:false,cccStressBlueLimitEnabled:false,cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,gfsiAboveCapEnabled:false,momentum:momentumDefaults(),baseExposure:1,allowSynthetic:false,band:.05,costMultiplier:1,financingAnnualRate:FINANCING_RATE,rules:RULES.map(r=>({id:r.id,action:r.action,value:r.value,...(r.conditional?{unlock:yellowDefaults()}:{days:r.days}),priority:r.priority,...(r.id==='ccc_top'?{stackWithCredit:true}:{}),...(r.id==='blue'?{steps:r.steps,onlyIfNotLower:true,asset:'inherit'}:{})}))};}
   function validate(input,data){
     if(!input||input.schemaVersion!==1)throw new Error('自定义设置版本无效。');
     const c=copy(input);
@@ -191,10 +191,11 @@
     if(c.bearGateMethod!==undefined&&(typeof c.bearGateMethod!=='string'||!Object.hasOwn(BEAR_GATE_METHODS,c.bearGateMethod)))throw new Error('熊市闸门方法无效。');
     c.cccStressBlueLimitEnabled=c.cccStressBlueLimitEnabled===undefined?false:c.cccStressBlueLimitEnabled;
     if(typeof c.cccStressBlueLimitEnabled!=='boolean')throw new Error('CCC压力位蓝点限制开关无效。');
-    for(const [key,label] of [['cccAboveBbConfirmEnabled','高于200日线需BB确认'],['cccStressBbReleaseEnabled','BB回落且纳指高于10日线解除压力位限制']]){
+    for(const [key,label] of [['cccAboveBbConfirmEnabled','高于200日线需BB确认'],['cccStressBbReleaseEnabled','BB回落且纳指高于10日线解除压力位限制'],['gfsiAboveCapEnabled','GFSI限高']]){
       if(c[key]===undefined)c[key]=false;
       if(typeof c[key]!=='boolean')throw new Error(label+'开关无效。');
     }
+    if(c.gfsiAboveCapEnabled&&!c.cccStressBlueLimitEnabled)throw new Error('GFSI限高需先开启CCC压力位蓝点限制。');
     c.drawdownGateEnabled=c.drawdownGateEnabled===undefined?false:c.drawdownGateEnabled;
     if(typeof c.drawdownGateEnabled!=='boolean')throw new Error('回撤闸开关无效。');
     delete c.bear200Enabled;
@@ -393,7 +394,8 @@
     if(tool)weights[tool.index]=weight;weights[bil]=1-weight;
     const originalExposure=tool?weight*tool.leverage:0;
     const limited=Math.abs(originalExposure-requested)>1e-9*Math.max(1,Math.abs(requested));
-    const cccStressBlueLimit=cfg.cccStressBlueLimitEnabled?stressBlueLimit(data,cfg,t,defaultAsset,originalExposure):null;
+    const gfsiAbove=cfg.gfsiAboveCapEnabled===true&&winner?.id===GFSI.id&&!!(mask&ABOVE_MASK);
+    const cccStressBlueLimit=cfg.cccStressBlueLimitEnabled?stressBlueLimit(data,cfg,t,defaultAsset,originalExposure,gfsiAbove):null;
     const bb=usesBb(cfg)?{...data.bbReadings[t],creditAboveRaw:!!(data.signals[t]&ABOVE_MASK),creditAbove:!!(mask&ABOVE_MASK),
       aboveSkipped:cfg.rules[ABOVE_INDEX].action!=='ignore'&&!!((data.signals[t]^mask)&ABOVE_MASK),capReleased:cccStressBlueLimit?.released===true}:null;
     const exposure=cccStressBlueLimit?.exposure??originalExposure;
@@ -403,7 +405,7 @@
       const ratio=exposure/originalExposure;
       for(let j=0;j<weights.length;j++)if(j!==bil)weights[j]*=ratio;
       weights[bil]=1-sum(weights.filter((_,j)=>j!==bil));
-      state+=' · CCC压力位蓝点限制';
+      state+=cccStressBlueLimit.gfsiAbove?' · GFSI限高':' · CCC压力位蓝点限制';
     }
     const action=bottomFishing
       ? `${winner.label}：抄底仓位，${selection} ${number(winner.value)} 倍底层敞口`
@@ -526,21 +528,23 @@
     else if(dd>=-.1-1e-12){if(m.active)m.releaseDate=data.dates[t];m.active=false;}
     return{enabled:true,active:m.active,referenceNAV:m.nav,peak:m.peak,drawdown:dd,trigger:.2,recovery:.1,multiplier:m.active?.5:1,triggerDate:m.triggerDate,releaseDate:m.releaseDate,referenceStartDate:data.dates[0],basis:'target_weight_etf_return',applied:false};
   }
-  function stressBlueLimit(data,cfg,t,monitorAsset,originalExposure){
+  function stressBlueLimit(data,cfg,t,monitorAsset,originalExposure,gfsiAbove=false){
     const index=data.symbols.findIndex(s=>s.symbol===monitorAsset&&s.leverage===1);
     const sample=index<0?[]:data.returns.slice(Math.max(0,t-9),t+1).map(row=>row[index]);
     const ready=sample.length===10&&sample.every(v=>typeof v==='number'&&Number.isFinite(v));
     const mean=ready?sum(sample)/10:0;
     const volatility=ready?Math.sqrt(sum(sample.map(v=>(v-mean)**2))/9)*Math.sqrt(252):null;
     const cap=ready?Math.min(3,volatility===0?Infinity:.5/volatility):null;
-    const active=!!(data.signals[t]&(1<<7));
+    // GFSI限高: a GFSI 4x entry while credit is already above its 200-day line, before the CCC stress percentile
+    // switches the cap on (2011-08), takes the same cap and release.
+    const stress=!!(data.signals[t]&(1<<7)),active=stress||gfsiAbove;
     const capped=active&&ready&&originalExposure>0?Math.min(originalExposure,cap):originalExposure;
     // Credit healing alone is not enough: a BB rollover while the Nasdaq-100 is still falling (2008-11)
     // released 4x into a whipsaw. The release also needs the QQQ close above its 10-day average.
     const qqqAboveMa10=cfg.cccStressBbReleaseEnabled?closeAboveMa10(data,t,'QQQ'):null;
     const released=cfg.cccStressBbReleaseEnabled&&data.bbReadings[t].falling&&qqqAboveMa10===true&&capped<originalExposure;
     const exposure=released?originalExposure:capped;
-    return{enabled:true,active,ready,monitorAsset,monitorBasis:'default',window:10,riskBudget:.5,maxExposure:3,volatility,cap,originalExposure,exposure,applied:exposure<originalExposure-1e-12,creditSourceDate:data.readings?.[t]?.[5]??null,...(cfg.cccStressBbReleaseEnabled?{released,qqqAboveMa10}:{})};
+    return{enabled:true,active,ready,monitorAsset,monitorBasis:'default',window:10,riskBudget:.5,maxExposure:3,volatility,cap,originalExposure,exposure,applied:exposure<originalExposure-1e-12,creditSourceDate:data.readings?.[t]?.[5]??null,...(cfg.cccStressBbReleaseEnabled?{released,qqqAboveMa10}:{}),...(gfsiAbove&&!stress?{gfsiAbove:true}:{})};
   }
   // Close of row t against the simple average of the last 10 closes, rebuilt from adjusted daily returns.
   // Null when the asset or any of the nine returns is missing.
