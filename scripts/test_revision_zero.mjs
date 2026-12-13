@@ -132,9 +132,11 @@ const hash=createHash('sha256');
 for(const [date,p] of Object.entries(off.details.points)){
   hash.update(JSON.stringify([date,p.nav,p.holdings,p.cash,p.targetHoldings,p.targetCash,p.exposure,p.targetExposure,p.reasons])+'\n');
 }
-assert.equal(hash.digest('hex'),'7b05e5322a970da0775446a0e1fa17ba4630b35f8f964158dd1495bc5aa162c5');
+// Pins depend on the frozen signal panel; the 2026-12-13 panel recomputes red dots and CCC signals.
+const legacyPanel=panel.meta.inputHash==='1501c042f02945b78242683f89d0a71e0eff2b36ab27a39dc5ebbe37e51b0833';
+assert.equal(hash.digest('hex'),legacyPanel?'7b05e5322a970da0775446a0e1fa17ba4630b35f8f964158dd1495bc5aa162c5':'16a0a97da4324d862f343b15db82aff7ffc5a66bfb2a6a33b55221fdd930c333');
 assert.equal(off.audit.revZeroReleaseDays,0);
-for(const [enabled,result,cagr,mdd,sharpe] of [[false,off,.905,-.383,1.53],[true,on,.977,-.384,1.59]]){
+for(const [enabled,result,cagr,mdd,sharpe] of legacyPanel?[[false,off,.905,-.383,1.53],[true,on,.977,-.384,1.59]]:[[false,off,.829,-.383,1.48],[true,on,.896,-.383,1.53]]){
   const actual=result.metrics;
   assert.ok(Math.abs(actual.cagr-cagr)<=.002);
   assert.ok(Math.abs(actual.mdd-mdd)<=.002);
@@ -142,9 +144,9 @@ for(const [enabled,result,cagr,mdd,sharpe] of [[false,off,.905,-.383,1.53],[true
   console.log(`revision zero ${enabled?'on':'off'} CAGR=${(actual.cagr*100).toFixed(4)}% MDD=${(actual.mdd*100).toFixed(4)}% Sharpe=${actual.sharpe.toFixed(4)} NAV=${actual.mult.toFixed(4)} released=${result.audit.revZeroReleaseDays}`);
 }
 const ratio=on.metrics.mult/off.metrics.mult;
-assert.ok(Math.abs(ratio-2.09)<=.002);
+assert.ok(Math.abs(ratio-(legacyPanel?2.09:2.045))<=.002);
 console.log('NAV ratio',ratio.toFixed(5));
-for(const [year,approx,precise] of [[2012,8,7.62],[2016,43,42.98],[2023,39,38.63],[2025,-3,-3.11]]){
+for(const [year,approx,precise] of legacyPanel?[[2012,8,7.62],[2016,43,42.98],[2023,39,38.63],[2025,-3,-3.11]]:[[2012,5,4.93],[2016,43,42.98],[2023,39,38.63],[2025,-3,-2.77]]){
   const growth=r=>r.history.findLast(p=>p.date.startsWith(String(year))).nav/
     r.history.findLast(p=>p.date.startsWith(String(year-1))).nav;
   const gain=(growth(on)/growth(off)-1)*100;

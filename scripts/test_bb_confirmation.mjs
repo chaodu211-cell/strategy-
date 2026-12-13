@@ -161,9 +161,15 @@ const laggedBb={...bb,through:bbThrough,observations:Object.fromEntries(Object.e
 const vixInput=C.hasTriangleCoverage(live.vixTermRelease,vix.through)?live.vixTermRelease:vix;
 const exeter=read('tracking/config.json').custom;
 const chao=read('tracking/registrations/custom-chao-1-combined.json').configSnapshot;
-const cases=[
+// Pins depend on the frozen signal panel. The 2026-12-13 panel recomputes red dots and CCC
+// signals with the current upstream rules; the earlier panel keeps its original pins.
+const legacyPanel=historyPanel.meta.inputHash==='1501c042f02945b78242683f89d0a71e0eff2b36ab27a39dc5ebbe37e51b0833';
+const cases=legacyPanel?[
   [exeter,[[78.9,-36.4,1.45],[87.5,-37.5,1.51],[81.9,-38.3,1.47],[90.7,-38.3,1.53]],'1399477bf5866f3b56b20f10dc3f5c47e13bc43d31eca2e8564eec8d4ca07eee'],
   [chao,[[67.7,-47.5,1.38],[78.2,-47.5,1.45],[69.6,-47.5,1.41],[80.2,-47.5,1.47]],'efc0e96c1b5e1a3bf0d8a0092068334e1d530176363809ddf3ae7a31da4345b3']
+]:[
+  [exeter,[[73.2,-35.4,1.41],[80.0,-37.5,1.45],[76.1,-38.3,1.44],[83.1,-38.3,1.48]],'805768c5e8402f934ae221eb2baf906c989a5123d01fed19e1a55339169ba1db'],
+  [chao,[[64.5,-47.5,1.36],[73.6,-47.5,1.40],[66.3,-47.5,1.38],[75.5,-47.5,1.42]],'e5f830712cf16f2b6f80f12474cfc093fd5920927274aa5d280b8f7a592beda2']
 ];
 for(const [registered,expected,legacyHash] of cases){
   for(const [index,[cagr,mdd,sharpe]] of expected.entries()){
