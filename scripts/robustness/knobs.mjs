@@ -1,0 +1,77 @@
+// 参与检验的 31 个参数。顺序固定：联合扰动按这个顺序抽随机数，改顺序会改变抽样结果。
+// kind: 'cfg' 改设置文件里的值；'engine' 改引擎内部写死的常数（网站上不能调）。
+// int: 整数参数；min/max: 扰动后的截断范围。
+import {rule, ENGINE_DEFAULTS} from './lib.mjs';
+
+const R = (id, path, label, o = {}) => ({
+  kind: 'cfg', id: `${id}.${path.join('.')}`, label, ...o,
+  get: c => { const r = rule(c, id); if (!r || r.action === 'ignore') return undefined; return path.reduce((x, k) => x?.[k], r); },
+  set: (c, v) => { let x = rule(c, id); for (const k of path.slice(0, -1)) x = x[k]; x[path.at(-1)] = v; },
+});
+const T = (key, label, o = {}) => ({kind: 'cfg', id: key, label, ...o, get: c => c[key], set: (c, v) => { c[key] = v; }});
+const E = (path, label, o = {}) => ({
+  kind: 'engine', id: `engine.${path.join('.')}`, label, ...o,
+  get: () => path.reduce((x, k) => x[k], ENGINE_DEFAULTS),
+  set: (k, v) => { let x = k; for (const p of path.slice(0, -1)) x = x[p] ??= {}; x[path.at(-1)] = v; },
+});
+
+export const KNOBS = [
+  T('baseExposure', '常态底层倍数', {max: 3, min: 0}),
+  T('band', '再平衡带', {max: 0.25, min: 0}),
+  R('red', ['days'], '红点空仓天数', {int: true}),
+  R('red_ad', ['days'], '红点(AD)空仓天数', {int: true}),
+  R('blue', ['value'], '蓝点抄底倍数'),
+  R('blue', ['steps'], '蓝点分批次数', {int: true, min: 1}),
+  R('yellow', ['unlock', 'tdcThreshold'], '黄点TDC解锁阈值'),
+  R('yellow', ['unlock', 'repairPct'], '黄点价格修复%'),
+  R('ccc_top', ['value'], 'CCC见顶仓位', {max: 1, min: 0}),
+  R('ccc_top', ['days'], 'CCC见顶天数', {int: true}),
+  R('ccc_stress', ['value'], 'CCC压力仓位'),
+  R('ccc_above', ['value'], 'CCC高于线仓位', {max: 1, min: 0}),
+  R('triangle', ['value'], 'vix反转倍数'),
+  R('triangle', ['days'], 'vix反转天数', {int: true}),
+  R('gfsi', ['value'], 'GFSI倍数'),
+  R('gfsi', ['days'], 'GFSI天数', {int: true}),
+  E(['mom', 'onBp'], '长债过滤开启bp', {int: true, also: (k, v, raw = v) => { k.mom.offBp = Math.round(raw * 0.8); }}),
+  E(['mom', 'lookback'], '动量回看', {int: true}),
+  E(['mom', 'skip'], '动量跳过', {int: true}),
+  E(['mom', 'wShort'], '相对走弱短窗', {int: true}),
+  E(['mom', 'wLong'], '相对走弱长窗', {int: true}),
+  E(['mom', 'bondLookback'], '长债回看', {int: true}),
+  E(['cap', 'rb'], '压力封顶风险预算'),
+  E(['cap', 'w'], '压力封顶波动窗口', {int: true, min: 3}),
+  E(['cap', 'maxe'], '压力封顶最大倍数'),
+  E(['qw'], 'QQQ短均线窗口', {int: true, min: 3}),
+  E(['bb', 'long'], 'BB长均线', {int: true}),
+  E(['bb', 'short'], 'BB短均线', {int: true, min: 2}),
+  E(['bb', 'slope'], 'BB斜率天数', {int: true, min: 1}),
+  E(['rz'], '盈利修正零点天数', {int: true}),
+  E(['ens'], '熊市闸门窗口缩放'),
+];
+
+// 把一组取值写进设置与引擎常数。values: {knobId: value}
+export function applyValues(cfg, values) {
+  const engine = {};
+  for (const k of KNOBS) {
+    if (!(k.id in values)) continue;
+    const v = values[k.id];
+    if (k.kind === 'cfg') { if (k.get(cfg) !== undefined) k.set(cfg, v); }
+    else { k.set(engine, v); k.also?.(engine, v, values[`${k.id}#raw`]); }
+  }
+  return engine;
+}
+
+export function baseValue(cfg, k) { return k.get(cfg); }
+
+// 细扫网格：基准值 ±50%。整数步长 = max(1, round(基准×2.5%))；小数按 2.5% 一步。
+export function grid(k, base) {
+  const out = new Set();
+  if (k.int) {
+    const step = Math.max(1, Math.round(base * 0.025));
+    for (let v = Math.round(base * 0.5); v <= Math.round(base * 1.5); v += step) out.add(v);
+    out.add(base);
+  } else {
+    for (let i = -20; i <= 20; i++) out.add(+(base * (1 + i * 0.025)).toFixed(6));
+  }
+  return [...out].filter(v => (k.min === undefined || v >= k.min) && (k.max === undefined || v <= k.max)).sort((a, b) => a - b);
+}
