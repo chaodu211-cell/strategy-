@@ -178,7 +178,7 @@
     const method=cfg.momentum?.method??DEFAULT_MOMENTUM_METHOD;
     return usesMomentum(cfg)&&MOMENTUM_METHODS[method]?.longBond===true;
   }
-  function defaults(){return {schemaVersion:1,name:'我的双模型策略',start:'2016-10-21',end:'2026-10-22',asset:'QQQ',bearGateEnabled:false,bearGateMethod:DEFAULT_BEAR_GATE_METHOD,revisionZeroGateReleaseEnabled:false,drawdownGateEnabled:false,cccStressBlueLimitEnabled:false,cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,gfsiAboveCapEnabled:false,blueCappedCompareEnabled:false,momentum:momentumDefaults(),baseExposure:1,allowSynthetic:false,band:.05,costMultiplier:1,financingAnnualRate:FINANCING_RATE,rules:RULES.map(r=>({id:r.id,action:r.action,value:r.value,...(r.conditional?{unlock:yellowDefaults()}:{days:r.days}),priority:r.priority,...(r.id==='ccc_top'?{stackWithCredit:true}:{}),...(r.id==='blue'?{steps:r.steps,onlyIfNotLower:true,asset:'inherit'}:{})}))};}
+  function defaults(){return {schemaVersion:1,name:'我的双模型策略',start:'2016-10-21',end:'2026-10-22',asset:'QQQ',bearGateEnabled:false,bearGateMethod:DEFAULT_BEAR_GATE_METHOD,revisionZeroGateReleaseEnabled:false,drawdownGateEnabled:false,cccStressBlueLimitEnabled:false,cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,gfsiAboveCapEnabled:false,blueCappedCompareEnabled:true,momentum:momentumDefaults(),baseExposure:1,allowSynthetic:false,band:.05,costMultiplier:1,financingAnnualRate:FINANCING_RATE,rules:RULES.map(r=>({id:r.id,action:r.action,value:r.value,...(r.conditional?{unlock:yellowDefaults()}:{days:r.days}),priority:r.priority,...(r.id==='ccc_top'?{stackWithCredit:true}:{}),...(r.id==='blue'?{steps:r.steps,onlyIfNotLower:true,asset:'inherit'}:{})}))};}
   function validate(input,data){
     if(!input||input.schemaVersion!==1)throw new Error('自定义设置版本无效。');
     const c=copy(input);
@@ -196,7 +196,6 @@
       if(typeof c[key]!=='boolean')throw new Error(label+'开关无效。');
     }
     if(c.gfsiAboveCapEnabled&&!c.cccStressBlueLimitEnabled)throw new Error('GFSI限高需先开启CCC压力位蓝点限制。');
-    if(c.blueCappedCompareEnabled&&!c.cccStressBlueLimitEnabled)throw new Error('蓝点按封顶后比较需先开启CCC压力位蓝点限制。');
     c.drawdownGateEnabled=c.drawdownGateEnabled===undefined?false:c.drawdownGateEnabled;
     if(typeof c.drawdownGateEnabled!=='boolean')throw new Error('回撤闸开关无效。');
     delete c.bear200Enabled;
@@ -366,9 +365,10 @@
     if(drawdownGate){drawdownGate.baselineBefore=limitRuleExposure(baseline,beforeBrake(baseline));drawdownGate.baselineAfter=comparisonExposure(baseline);}
     let blueComparison=null;
     if(blue){
-      // 蓝点按封顶后比较: compare what each side would hold after the CCC stress cap / GFSI限高 (and its release),
-      // so blue does not step aside for a GFSI 4x that is then capped below blue's own target.
-      const cappedForBlue=(r,x)=>cfg.blueCappedCompareEnabled===true?stressBlueLimit(data,cfg,t,defaultAsset,x,cfg.gfsiAboveCapEnabled===true&&r?.id===GFSI.id&&!!(mask&ABOVE_MASK)).exposure:x;
+      // The comparison takes both sides after the CCC stress cap / GFSI限高 (and its release), so blue does not step
+      // aside for a GFSI 4x that is then capped below blue's own target. Registered versions without the key compare
+      // before the caps, as they always did; without the stress cap there is nothing to apply.
+      const cappedForBlue=(r,x)=>cfg.blueCappedCompareEnabled===true&&cfg.cccStressBlueLimitEnabled?stressBlueLimit(data,cfg,t,defaultAsset,x,cfg.gfsiAboveCapEnabled===true&&r?.id===GFSI.id&&!!(mask&ABOVE_MASK)).exposure:x;
       const blueExposure=cappedForBlue(blue,comparisonExposure(blue)),baselineExposure=cappedForBlue(baseline,comparisonExposure(baseline));
       const eligible=blueExposure+1e-12*Math.max(1,Math.abs(blueExposure),Math.abs(baselineExposure))>=baselineExposure;
       blueComparison={enabled:blue.onlyIfNotLower!==false,blueExposure,baselineExposure,baselineState:bearGate?.baselineGated?'熊市闸门后的'+(stackApplies(baseline)?stackLabel:baseline?.label||'常态'):stackApplies(baseline)?stackLabel:baseline?.label||'常态',baselineRule:baseline?.id||null,eligible,selected:false};

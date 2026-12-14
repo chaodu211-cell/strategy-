@@ -3,15 +3,14 @@ import {readFileSync} from 'node:fs';
 import '../public/custom-backtest.js';
 import {frozenInputs} from './robustness/lib.mjs';
 
-// 蓝点按封顶后比较: with the blue dot's not-lower comparison, both sides are taken after the CCC stress cap /
-// GFSI限高 (and its release). Blue no longer steps aside for a GFSI 4x that is then capped below blue's own target.
+// The blue dot's not-lower comparison (one checkbox, blueCappedCompareEnabled follows it) takes both sides after the
+// CCC stress cap / GFSI限高 (and its release). Blue no longer steps aside for a GFSI 4x that is then capped below blue's own target.
 const C=globalThis.CustomBacktest,key='blueCappedCompareEnabled';
 const state=JSON.parse(readFileSync(new URL('../tracking/state.json',import.meta.url)));
 const exeter=state.strategies.find(s=>s.id==='custom-exeter-bb').configSnapshot;
-assert.equal(C.defaults()[key],false);
+assert.equal(C.defaults()[key],true,'New settings compare after the caps');
 assert.equal(C.validate(exeter)[key],false,'Registered versions without the key stay off');
 for(const v of [0,1,'true',null])assert.throws(()=>C.validate({...exeter,[key]:v}),/开关无效/);
-assert.throws(()=>C.validate({...exeter,cccStressBlueLimitEnabled:false,[key]:true}),/需先开启CCC压力位蓝点限制/);
 
 const I=frozenInputs();
 const run=cfg=>{
@@ -33,4 +32,7 @@ for(const d of switched){
 const first=switched[0];
 const before=days.filter(d=>d<first);
 assert.deepEqual(before.map(d=>on.details.points[d].nav),before.map(d=>off.details.points[d].nav),'No effect before the first switched day');
+// Without the stress cap there is nothing to apply: on and off are the same run.
+const noCap={...exeter,cccStressBlueLimitEnabled:false,cccStressBbReleaseEnabled:false};
+assert.deepEqual(run({...noCap,[key]:true}).history,run({...noCap,[key]:false}).history,'No-op without the stress cap');
 console.log(JSON.stringify({blueCappedCompare:true,switchedDays:switched.length,first,last:switched.at(-1)}));
