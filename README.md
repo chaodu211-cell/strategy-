@@ -165,6 +165,7 @@ Chao#1 已按用户导出的设置文件登记，除名称外所有参数完全�
 - **高于200日线需BB确认**（`cccAboveBbConfirmEnabled`）。CCC 高于自身 200 日线时，只有 BB 也严格高于自身 200 日线，`ccc_above` 才触发。BB 未确认的日子不参与 CCC 见顶累乘。「任何预警退出」按确认后的状态从关到开的那天触发。
 - **BB回落且纳指高于10日线解除压力位限制**（`cccStressBbReleaseEnabled`）。启用「CCC压力位蓝点限制」时，若 BB 正在回落、且纳指（QQQ）收盘高于自身 10 日均线，当天保留封顶前的多头目标。是否达到抄底开仓敞口也采用该目标。「信用压力」规则 `ccc_stress` 仍使用原乘数。
 - **GFSI限高**（`gfsiAboveCapEnabled`，默认关闭，需同时开启「CCC压力位蓝点限制」）。GFSI 胜出、「利差高于200日线」有效（含 BB 确认）而 CCC 极端压力尚未出现时，GFSI 目标套用同一个上限 min(3, 50% ÷ 10日波动率)，解除条件相同，状态显示为「GFSI限高」。不新增参数。2011-08-08 触发时（GFSI 按发布时间对齐后的一种读法）把回撤从 −44.0% 降到 −39.1%（`node scripts/test_gfsi_above_cap.mjs`）。
+- **蓝点按封顶后比较**（`blueCappedCompareEnabled`，默认关闭，需同时开启「CCC压力位蓝点限制」）。蓝点开启敞口比较时，蓝点和原胜出规则都先按当日压力位上限 / GFSI限高（含解除）封顶，再比较高低。原来比较用的是封顶前的倍数：蓝点会让位给 4 倍的 GFSI，GFSI 随后又被封到低于蓝点本可给出的仓位。不新增参数。检验见 `docs/蓝点封顶后比较/`（`node scripts/test_blue_capped_compare.mjs`）。
 
 BB 使用 FRED **BAMLH0A1HYBB**（美国 BB 级高收益债期权调整利差，单位为百分点）。公开资产 `public/bb-oas.json` 按 ICE 观测日保存 2005-10-24 起的原值，并记录来源仓库、提交 SHA、原始 CSV 的 SHA256 和末次观测日。每日更新从核验 CCC 时的同一提交读取 BB，读取失败时沿用旧文件并记录警告。启用 BB 的回测要求资产覆盖所用信号的最新 CCC 源观测日。[来源 CSV（本次验收版本）](https://github.com/chaodu211-cell/ccc-spread/blob/a975e240c55c07a0f53274403fa740ab94aa0080/data/bb_oas.csv)
 

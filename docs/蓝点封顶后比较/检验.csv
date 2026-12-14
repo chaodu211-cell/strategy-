@@ -1,0 +1,5 @@
+signals,switch,cagr,mdd,sharpe,reduction_days,worst_mdd_all_shifted,all_at,worst_mdd_2011_shifted,at_2011,blue_takeover_days
+inputs,off,90.6,-39.1,1.562,16,-41.2,-1,-41.2,-1,
+inputs,on,91.7,-37.9,1.571,0,-39.9,-1,-39.9,-1,75 (2011-08-10..2025-05-02)
+B1,off,93.8,-39.1,1.582,16,-41.2,-1,-41.2,-1,
+B1,on,94.9,-37.9,1.591,0,-39.9,-1,-39.9,-1,75 (2011-08-10..2025-05-02)

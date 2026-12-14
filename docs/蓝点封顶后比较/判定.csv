@@ -1,0 +1,7 @@
+signals,criterion,pass,off -> on
+inputs,R,true,16 -> 0
+inputs,时点·全部,true,-41.2 -> -39.9
+inputs,时点·2011,true,-41.2 -> -39.9
+B1,R,true,16 -> 0
+B1,时点·全部,true,-41.2 -> -39.9
+B1,时点·2011,true,-41.2 -> -39.9
