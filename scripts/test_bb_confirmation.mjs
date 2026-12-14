@@ -151,7 +151,8 @@ await assert.rejects(refreshBbOas(fetchCsv,{...credit,verified:false},pinned),/å
 await assert.rejects(refreshBbOas(async()=>({ok:false,status:404}),credit,null),/404/);
 
 const historyPanel=read('public/custom-inputs.json'),live=read('public/daily-live.json'),bb=read('public/bb-oas.json');
-const rates=read('public/dgs30.json'),vix=read('public/vix-term-release.json'),gfsi=read('public/gfsi-signals.json');
+const rates=read('public/dgs30.json'),vix=read('public/vix-term-release.json'),gfsi=read('scripts/fixtures/gfsi-signals-2c7fac0.json');
+// The pins below were computed with GFSI 2c7fac0's signals; public/gfsi-signals.json follows GFSI main every day.
 const cutoff='2026-12-04',bbThrough='2026-12-03';
 assert.ok(live.customHistory.signalThrough>=cutoff);
 const extension={...live.customHistory,rows:live.customHistory.rows.filter(r=>r.date<=cutoff),signalThrough:cutoff};
