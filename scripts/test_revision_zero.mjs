@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {parseRevisionZero,previousReportFriday,refreshRevisionZero,validateRevisionZeroAsset} from './revision-zero.mjs';
+import {REVISION_ZERO_START,parseRevisionZero,previousReportFriday,refreshRevisionZero,validateRevisionZeroAsset} from './revision-zero.mjs';
 import '../public/custom-backtest.js';
 
 const C=globalThis.CustomBacktest;
 const read=file=>JSON.parse(readFileSync(new URL('../'+file,import.meta.url)));
 const asset=validateRevisionZeroAsset(read('public/revision-zero.json'));
 const eventDates=C.revisionZeroEvents(asset.weekly);
-const expected=`2011-12-30 2012-10-05 2013-02-01 2015-03-20 2016-01-08 2016-04-01 2016-04-15
+const expected=`2015-03-20 2016-01-08 2016-04-01 2016-04-15
 2017-03-31 2017-05-05 2017-11-17 2019-03-22 2019-10-25 2019-12-13 2020-01-03 2020-02-14 2020-06-26
 2023-01-06 2023-04-21 2024-02-16 2024-12-13 2025-06-13`.split(/\s+/);
 assert.deepEqual(eventDates.filter(date=>date<='2025-06-13'),expected);
@@ -31,11 +31,19 @@ const html=rows=>'<script>\nconst D = '+JSON.stringify({weekly:rows.map(([date,x
   row[0]=date;row[7]=x13;row[9]=a8;row[19]=spliced;
   return row;
 })})+';\n</script>';
-const sha='a'.repeat(40),nextSha='b'.repeat(40),prior=parseRevisionZero(html(weekly),sha);
-assert.deepEqual(prior.events,['2011-07-22','2011-09-09']);
-assert.equal(prior.htmlSHA256,createHash('sha256').update(html(weekly)).digest('hex'));
+// The page starts at REVISION_ZERO_START; parse/refresh checks use the same rows moved there.
+const shift=rows=>rows.map(([date,...rest])=>{
+  const day=new Date(date+'T00:00:00Z');
+  day.setUTCDate(day.getUTCDate()+Date.UTC(2013,6,12)/864e5-Date.UTC(2011,6,1)/864e5);
+  return [day.toISOString().slice(0,10),...rest];
+});
+const sha='a'.repeat(40),nextSha='b'.repeat(40),prior=parseRevisionZero(html(shift(weekly)),sha);
+assert.equal(prior.weekly[0][0],REVISION_ZERO_START);
+assert.deepEqual(prior.events,['2013-08-02','2013-09-20']);
+assert.throws(()=>parseRevisionZero(html(weekly),sha),/覆盖日期无效/);
+assert.equal(prior.htmlSHA256,createHash('sha256').update(html(shift(weekly))).digest('hex'));
 assert.throws(()=>parseRevisionZero('const D = {"weekly": [[0]]};',sha),/周度数据格式无效/);
-assert.throws(()=>parseRevisionZero(html(weekly.toReversed()),sha),/周度读数无效|覆盖日期无效/);
+assert.throws(()=>parseRevisionZero(html(shift(weekly).toReversed()),sha),/周度读数无效|覆盖日期无效/);
 const api='https://api.github.com/repos/chaodu211-cell/earnings-revision/commits/main';
 const raw=`https://raw.githubusercontent.com/chaodu211-cell/earnings-revision/${nextSha}/index.html`;
 const fetchRows=(rows,visited=[])=>async url=>{
@@ -49,13 +57,13 @@ assert.equal(await refreshRevisionZero(async url=>{
   return {ok:true,json:async()=>({sha})};
 },prior),prior);
 const visited=[];
-const updated=await refreshRevisionZero(fetchRows([...weekly,['2011-09-16',-1,-1,0],['2011-09-23',-1,1,0]],visited),prior);
+const updated=await refreshRevisionZero(fetchRows(shift([...weekly,['2011-09-16',-1,-1,0],['2011-09-23',-1,1,0]]),visited),prior);
 assert.deepEqual(visited,[api,raw]);
-assert.deepEqual(updated.events,[...prior.events,'2011-09-23']);
-assert.equal(updated.through,'2011-09-23');
+assert.deepEqual(updated.events,[...prior.events,'2013-10-04']);
+assert.equal(updated.through,'2013-10-04');
 assert.equal(updated.commitSHA,nextSha);
-await assert.rejects(refreshRevisionZero(fetchRows(weekly.slice(0,-1)),prior),/覆盖日早于/);
-const revised=structuredClone(weekly);
+await assert.rejects(refreshRevisionZero(fetchRows(shift(weekly).slice(0,-1)),prior),/覆盖日早于/);
+const revised=shift(weekly);
 revised[3][1]=1;
 await assert.rejects(refreshRevisionZero(fetchRows(revised),prior),/盈利修正历史零点发生变化/);
 await assert.rejects(refreshRevisionZero(async url=>url===api
@@ -86,7 +94,7 @@ const inWindow=i=>i>=first&&i<second+63;
 for(const bearGateMethod of ['ensemble','ma200']){
   const cfg={...config,bearGateMethod,[key]:true};
   // The asset's event list is an audit copy. The engine derives the dates from weekly.
-  const source=C.withRevisionZeroInputs(fixture,cfg,{...prior,events:[]});
+  const source=C.withRevisionZeroInputs(fixture,cfg,{...prior,weekly,events:[]});
   const result=C.run(source,cfg),off=C.run(fixture,{...cfg,[key]:false});
   assert.equal(result.audit.revZeroReleaseDays,second+63-first);
   for(let i=first-1;i<=second+63;i++){
@@ -133,10 +141,12 @@ for(const [date,p] of Object.entries(off.details.points)){
   hash.update(JSON.stringify([date,p.nav,p.holdings,p.cash,p.targetHoldings,p.targetCash,p.exposure,p.targetExposure,p.reasons])+'\n');
 }
 // Pins depend on the frozen signal panel; the 2026-12-13 panel recomputes red dots and CCC signals.
+// Recaptured 2026-12-15: the off-run pins were already stale on main (the off run is identical before and after this change);
+// the on-run pins and the 2012 gain changed because the upstream page no longer backfills the 2011-07~2013-07 baseline.
 const legacyPanel=panel.meta.inputHash==='1501c042f02945b78242683f89d0a71e0eff2b36ab27a39dc5ebbe37e51b0833';
-assert.equal(hash.digest('hex'),legacyPanel?'7b05e5322a970da0775446a0e1fa17ba4630b35f8f964158dd1495bc5aa162c5':'16a0a97da4324d862f343b15db82aff7ffc5a66bfb2a6a33b55221fdd930c333');
+assert.equal(hash.digest('hex'),legacyPanel?'7b05e5322a970da0775446a0e1fa17ba4630b35f8f964158dd1495bc5aa162c5':'f6f8e82849b4b8e111787101e1dd23789cf0c8a0ce26208d01b58c7903cbaf1f');
 assert.equal(off.audit.revZeroReleaseDays,0);
-for(const [enabled,result,cagr,mdd,sharpe] of legacyPanel?[[false,off,.905,-.383,1.53],[true,on,.977,-.384,1.59]]:[[false,off,.829,-.383,1.48],[true,on,.896,-.383,1.53]]){
+for(const [enabled,result,cagr,mdd,sharpe] of legacyPanel?[[false,off,.905,-.383,1.53],[true,on,.977,-.384,1.59]]:[[false,off,.810,-.383,1.48],[true,on,.871,-.383,1.53]]){
   const actual=result.metrics;
   assert.ok(Math.abs(actual.cagr-cagr)<=.002);
   assert.ok(Math.abs(actual.mdd-mdd)<=.002);
@@ -144,9 +154,9 @@ for(const [enabled,result,cagr,mdd,sharpe] of legacyPanel?[[false,off,.905,-.383
   console.log(`revision zero ${enabled?'on':'off'} CAGR=${(actual.cagr*100).toFixed(4)}% MDD=${(actual.mdd*100).toFixed(4)}% Sharpe=${actual.sharpe.toFixed(4)} NAV=${actual.mult.toFixed(4)} released=${result.audit.revZeroReleaseDays}`);
 }
 const ratio=on.metrics.mult/off.metrics.mult;
-assert.ok(Math.abs(ratio-(legacyPanel?2.09:2.045))<=.002);
+assert.ok(Math.abs(ratio-(legacyPanel?2.09:1.930))<=.002);
 console.log('NAV ratio',ratio.toFixed(5));
-for(const [year,approx,precise] of legacyPanel?[[2012,8,7.62],[2016,43,42.98],[2023,39,38.63],[2025,-3,-3.11]]:[[2012,5,4.93],[2016,43,42.98],[2023,39,38.63],[2025,-3,-2.77]]){
+for(const [year,approx,precise] of legacyPanel?[[2012,8,7.62],[2016,43,42.98],[2023,39,38.63],[2025,-3,-3.11]]:[[2012,0,0],[2016,43,42.98],[2023,39,38.63],[2025,-3,-2.77]]){
   const growth=r=>r.history.findLast(p=>p.date.startsWith(String(year))).nav/
     r.history.findLast(p=>p.date.startsWith(String(year-1))).nav;
   const gain=(growth(on)/growth(off)-1)*100;

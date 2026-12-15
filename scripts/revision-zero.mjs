@@ -7,11 +7,13 @@ import '../public/custom-backtest.js';
 const repo='chaodu211-cell/earnings-revision',C=globalThis.CustomBacktest;
 const commitPattern=/^[0-9a-f]{40}$/;
 const pagesSource='https://chaodu211-cell.github.io/earnings-revision/';
+// 超额修正攒够 104 周才有基准；2026-12-15 上游取消向 2011-07 回填事后基准，周度数据从这一周开始。
+export const REVISION_ZERO_START='2013-07-12';
 const rawSource=sha=>`https://raw.githubusercontent.com/${repo}/${sha}/index.html`;
 
 export function validateRevisionZeroAsset(asset){
   if(!commitPattern.test(asset?.commitSHA??'')||!/^[0-9a-f]{64}$/.test(asset.htmlSHA256)||
-     ![pagesSource,rawSource(asset.commitSHA)].includes(asset.source)||asset.weekly?.[0]?.[0]!=='2011-07-01'||
+     ![pagesSource,rawSource(asset.commitSHA)].includes(asset.source)||asset.weekly?.[0]?.[0]!==REVISION_ZERO_START||
      asset.weekly.at(-1)[0]!==asset.through){
     throw new Error('盈利修正资产格式、来源或覆盖日期无效。');
   }
