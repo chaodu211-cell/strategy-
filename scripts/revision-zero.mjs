@@ -37,14 +37,18 @@ export function parseRevisionZero(html,commitSHA,source=rawSource(commitSHA)){
 }
 
 export async function refreshRevisionZero(fetchImpl,previous){
-  const head=await fetchImpl(`https://api.github.com/repos/${repo}/commits/main`,{signal:AbortSignal.timeout(15000)});
-  if(!head.ok)throw new Error('盈利修正 GitHub API HTTP '+head.status);
-  const {sha}=await head.json();
-  if(!commitPattern.test(sha??''))throw new Error('盈利修正最新提交 SHA 无效。');
-  if(previous?.commitSHA===sha)return previous;
-  const response=await fetchImpl(rawSource(sha),{signal:AbortSignal.timeout(15000)});
+  // 页面只发布在 Pages 上（不进 git）；构建它的提交取自同目录 status.json 的 sha。
+  // 同一提交的定时运行也会带进新周报，所以按页面内容的哈希判断是否更新。
+  const bust=`?t=${Date.now()}`;
+  const status=await fetchImpl(pagesSource+'status.json'+bust,{signal:AbortSignal.timeout(15000)});
+  if(!status.ok)throw new Error('盈利修正 status.json HTTP '+status.status);
+  const {sha}=await status.json();
+  if(!commitPattern.test(sha??''))throw new Error('盈利修正页面提交 SHA 无效。');
+  const response=await fetchImpl(pagesSource+bust,{signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new Error('盈利修正页面 HTTP '+response.status);
-  const asset=parseRevisionZero(await response.text(),sha);
+  const html=await response.text();
+  if(previous?.htmlSHA256===createHash('sha256').update(html).digest('hex'))return previous;
+  const asset=parseRevisionZero(html,sha,pagesSource);
   if(previous&&asset.through<previous.through)throw new Error('盈利修正周报覆盖日早于原资产。');
   if(previous){
     const history=asset.events.filter(date=>date<=previous.through);

@@ -44,30 +44,36 @@ assert.throws(()=>parseRevisionZero(html(weekly),sha),/覆盖日期无效/);
 assert.equal(prior.htmlSHA256,createHash('sha256').update(html(shift(weekly))).digest('hex'));
 assert.throws(()=>parseRevisionZero('const D = {"weekly": [[0]]};',sha),/周度数据格式无效/);
 assert.throws(()=>parseRevisionZero(html(shift(weekly).toReversed()),sha),/周度读数无效|覆盖日期无效/);
-const api='https://api.github.com/repos/chaodu211-cell/earnings-revision/commits/main';
-const raw=`https://raw.githubusercontent.com/chaodu211-cell/earnings-revision/${nextSha}/index.html`;
-const fetchRows=(rows,visited=[])=>async url=>{
-  visited.push(url);
-  if(url===api)return {ok:true,json:async()=>({sha:nextSha})};
-  assert.equal(url,raw);
+const pages='https://chaodu211-cell.github.io/earnings-revision/';
+const api=url=>url.startsWith(pages+'status.json?t='),page=url=>/^https:\/\/chaodu211-cell\.github\.io\/earnings-revision\/\?t=\d+$/.test(url);
+const fetchRows=(rows,visited=[],head=nextSha)=>async url=>{
+  if(api(url)){visited.push('status');return {ok:true,json:async()=>({sha:head})};}
+  assert.ok(page(url),url);
+  visited.push('page');
   return {ok:true,text:async()=>html(rows)};
 };
-assert.equal(await refreshRevisionZero(async url=>{
-  assert.equal(url,api);
-  return {ok:true,json:async()=>({sha})};
-},prior),prior);
+// Same page content: keep the asset even when status.json names a newer commit.
+assert.equal(await refreshRevisionZero(fetchRows(shift(weekly)),prior),prior);
 const visited=[];
 const updated=await refreshRevisionZero(fetchRows(shift([...weekly,['2011-09-16',-1,-1,0],['2011-09-23',-1,1,0]]),visited),prior);
-assert.deepEqual(visited,[api,raw]);
+assert.deepEqual(visited,['status','page']);
 assert.deepEqual(updated.events,[...prior.events,'2013-10-04']);
 assert.equal(updated.through,'2013-10-04');
 assert.equal(updated.commitSHA,nextSha);
+assert.equal(updated.source,pages);
+validateRevisionZeroAsset(updated);
+// A scheduled rebuild on the same commit can still bring a new report.
+const sameCommit=await refreshRevisionZero(fetchRows(shift([...weekly,['2011-09-16',-1,-1,0]]),[],sha),prior);
+assert.equal(sameCommit.through,'2013-09-27');
 await assert.rejects(refreshRevisionZero(fetchRows(shift(weekly).slice(0,-1)),prior),/覆盖日早于/);
 const revised=shift(weekly);
 revised[3][1]=1;
 await assert.rejects(refreshRevisionZero(fetchRows(revised),prior),/盈利修正历史零点发生变化/);
-await assert.rejects(refreshRevisionZero(async url=>url===api
+await assert.rejects(refreshRevisionZero(async url=>api(url)
   ?{ok:true,json:async()=>({sha:nextSha})}:{ok:false,status:404},prior),/盈利修正页面 HTTP 404/);
+await assert.rejects(refreshRevisionZero(async()=>({ok:false,status:503}),prior),/status\.json HTTP 503/);
+await assert.rejects(refreshRevisionZero(async url=>api(url)
+  ?{ok:true,json:async()=>({})}:assert.fail(url),prior),/提交 SHA 无效/);
 
 assert.equal(previousReportFriday('2026-12-04'),'2026-11-27');
 assert.equal(previousReportFriday('2026-12-07'),'2026-12-04');
