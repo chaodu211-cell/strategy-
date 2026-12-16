@@ -5,7 +5,7 @@ import {loadEngine, run, clone, rule} from './robustness/lib.mjs';
 import {KNOBS, applyValues, grid} from './robustness/knobs.mjs';
 import '../public/custom-backtest.js';
 
-const tracked = JSON.parse(await readFile(new URL('../tracking/config.json', import.meta.url))).custom;
+const tracked = JSON.parse(await readFile(new URL('../tracking/registrations/custom-exeter-bb.json', import.meta.url))).configSnapshot;
 const cfg = {...clone(tracked), start: '2021-01-04', end: '2023-06-30'};
 const nav = r => r.history.at(-1).nav;
 

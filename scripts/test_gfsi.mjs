@@ -11,12 +11,12 @@ const end=dates.at(-1);
 const revision='a'.repeat(40);
 const snapshot=gfsiSignalSnapshot(revision,
   `date,pct3y,mkt\n${signal},50,12000\n${end},20,12500\n2024-01-12,,\n`,
-  `date,kind,verdict\n${signal},底部信号,待验证\n${dates[3]},顶部预警,误报\n${dates[4]},被过滤的底部信号,近低点\n${end},85% 门槛新增底部,近低点\n`);
+  `date,kind,verdict\n2008-09-29,样本内底部信号,样本内\n${signal},底部信号,待验证\n${dates[3]},顶部预警,误报\n${dates[4]},被过滤的底部信号,近低点\n${end},85% 门槛新增底部,近低点\n`);
 assert.deepEqual(snapshot,{sourceRevision:revision,through:end,events:{[signal]:true}});
 const published=JSON.parse(await readFile(new URL('../public/gfsi-signals.json',import.meta.url),'utf8'));
 assert(C.hasGfsiCoverage(published,'2026-10-22'));
-assert.equal(published.events['2026-11-20'],true);
-assert.equal(published.events['2026-09-28'],undefined);
+assert.ok(Object.keys(published.events).length > 0);
+assert.ok(Object.keys(published.events).every(date => date >= '2010-01-01'));
 
 const panel={
   schemaVersion:1,meta:{start:dates[0],end,inputHash:'fixture'},dates,

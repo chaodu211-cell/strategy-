@@ -138,7 +138,7 @@ async function loadBest(fetchImpl,marketInput=null) {
   return{data,status,rows,input,events,source:{id:'best-weights',name:'最优拟合',repo:BEST_REPO,url:SOURCE_URLS.bestPage,repositoryURL:`https://github.com/${BEST_REPO}`,commitSHA,publishedCommitSHA:status.sha||null,observationDate:data.as_of,publishedAt:status.generated_at||data.generated_at,upstreamFetchOk:status.fetch_ok===true,health:status.fetch_ok?'healthy':'degraded',warnings},last};
 }
 
-function computeCredit(raw,nas,params) {
+export function computeCredit(raw,nas,params) {
   const dates=[...nas.keys()],observations=[...raw.keys()];let pos=-1;
   const observationDates=[],S=dates.map(date=>{while(pos+1<observations.length&&observations[pos+1]<=date)pos++;const d=observations[pos];observationDates.push(d||null);return d&&(Date.parse(date)-Date.parse(d))/86400000<=7?raw.get(d):null;});
   const N=dates.map(d=>nas.get(d)),ma=(values,n)=>values.map((_,i)=>{if(i<n-1)return null;let sum=0;for(let j=i-n+1;j<=i;j++){if(!finite(values[j]))return null;sum+=values[j];}return sum/n;});

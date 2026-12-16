@@ -119,8 +119,8 @@ for(const bearGateMethod of ['ensemble','ma200']){
 
 const panel=read('public/custom-inputs.json'),live=read('public/daily-live.json');
 const rates=read('public/dgs30.json'),vix=read('public/vix-term-release.json');
-const gfsi=read('public/gfsi-signals.json'),bb=read('public/bb-oas.json');
-const exeter={...read('tracking/config.json').custom,start:'2007-01-03',end:'2026-12-07'};
+const gfsi=read('scripts/fixtures/gfsi-signals-2f55f1d.json'),bb=read('public/bb-oas.json');
+const exeter={...read('tracking/registrations/custom-exeter-bb.json').configSnapshot,start:'2007-01-03',end:'2026-12-07'};
 function backtest(enabled){
   const cfg={...exeter,[key]:enabled};
   const vixInput=C.hasTriangleCoverage(live.vixTermRelease,vix.through)?live.vixTermRelease:vix;
@@ -150,9 +150,15 @@ for(const [date,p] of Object.entries(off.details.points)){
 // Recaptured 2026-12-15: the off-run pins were already stale on main (the off run is identical before and after this change);
 // the on-run pins and the 2012 gain changed because the upstream page no longer backfills the 2011-07~2013-07 baseline.
 const legacyPanel=panel.meta.inputHash==='1501c042f02945b78242683f89d0a71e0eff2b36ab27a39dc5ebbe37e51b0833';
-assert.equal(hash.digest('hex'),legacyPanel?'7b05e5322a970da0775446a0e1fa17ba4630b35f8f964158dd1495bc5aa162c5':'f6f8e82849b4b8e111787101e1dd23789cf0c8a0ce26208d01b58c7903cbaf1f');
+const december13=panel.meta.inputHash==='19594e1792d71fb44a3e95499a9e66dc1ecd29fc94ee5d5409b5faa5533909d8';
+const [expectedHash,cases]=legacyPanel
+  ?['7b05e5322a970da0775446a0e1fa17ba4630b35f8f964158dd1495bc5aa162c5',[[false,off,.905,-.383,1.53],[true,on,.977,-.384,1.59]]]
+  :december13
+    ?['f6f8e82849b4b8e111787101e1dd23789cf0c8a0ce26208d01b58c7903cbaf1f',[[false,off,.810,-.383,1.48],[true,on,.871,-.383,1.53]]]
+    :['17d61082a46d4327e6043c1d60ccada764a459d50f7e95cfc33e95ded79917ad',[[false,off,.812,-.383,1.48],[true,on,.873,-.383,1.53]]];
+assert.equal(hash.digest('hex'),expectedHash);
 assert.equal(off.audit.revZeroReleaseDays,0);
-for(const [enabled,result,cagr,mdd,sharpe] of legacyPanel?[[false,off,.905,-.383,1.53],[true,on,.977,-.384,1.59]]:[[false,off,.810,-.383,1.48],[true,on,.871,-.383,1.53]]){
+for(const [enabled,result,cagr,mdd,sharpe] of cases){
   const actual=result.metrics;
   assert.ok(Math.abs(actual.cagr-cagr)<=.002);
   assert.ok(Math.abs(actual.mdd-mdd)<=.002);

@@ -14,12 +14,19 @@
 - 回测数字会变：设置 11 由 99.3% / −38.4% / 1.602 变为 91.1% / −38.3% / 1.544（红点约 −7pp，CCC 约 −1pp）。登记记录里的指标是当时在旧输入上核对的，保持原样。
 - 测试里写死的历史回测值按输入版本区分：旧输入用原值，新输入用 2026-12-13 重算后的值。
 
+## 2026-12-16 重算
+
+- 使用最优拟合 GitHub Pages 发布产物（`8372d2e`，行情至 2026-12-15）。历史蓝点纳入按当时已公布 EPS 计算的 ERP 和盈利同比折扣。与上版冻结面板相比，实心蓝点变更 6 天、空心蓝点变更 6 天、实心红点变更 4 天。
+- 冻结面板范围到 2026-10-22。最优拟合已有当日快照时取快照，后续逐日追加的信号保留其当日读数。与上游发布产物核对后，VIX 反转事件一致。
+- GFSI 单独由每日更新读取；截至 2026-12-15 有 12 个可交易的底部信号。盈利修正单独从其发布页面同步，首周为 2013-07-12。
+
 ## 以后怎么重算
 
+取同一次最优拟合 Pages 发布的 `index.html` 和 `status.json`，并用对应版本的信号快照。
+
 ```bash
-python3 scripts/signal-panel/red_flags.py ../best-weights /tmp/red.json
-node scripts/signal-panel/rebuild.mjs --red /tmp/red.json --ccc ../ccc-spread --check-only
-node scripts/signal-panel/rebuild.mjs --red /tmp/red.json --ccc ../ccc-spread
+node scripts/signal-panel/rebuild.mjs --best-page index.html --best-status status.json \
+  --best-snapshots ../best-weights/_信号快照.csv --ccc ../ccc-spread --check-only
 ```
 
-先用 `--check-only` 看变了哪些天；上游规则没变时应当显示"无变化"。正式写入会同时更新 `seed-assets/public__custom-inputs.json.gz` 和 `public/daily-live.json` 里的输入哈希；之后要给按输入版本区分的测试补上新值，跑全部测试，再重跑鲁棒性检验。
+先用 `--check-only` 核对差异，再去掉该选项写入。脚本同时更新 `seed-assets/public__custom-inputs.json.gz` 和 `public/daily-live.json` 里的输入哈希。更新测试里的历史基准值后，运行 `npm test` 和鲁棒性检验。
