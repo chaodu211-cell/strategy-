@@ -1,7 +1,7 @@
 // 参与检验的 31 个参数。顺序固定：联合扰动按这个顺序抽随机数，改顺序会改变抽样结果。
 // kind: 'cfg' 改设置文件里的值；'engine' 改引擎内部写死的常数（网站上不能调）。
 // int: 整数参数；min/max: 扰动后的截断范围。
-import {rule, ENGINE_DEFAULTS} from './lib.mjs';
+import {rule, ENGINE_DEFAULTS, rng} from './lib.mjs';
 
 const R = (id, path, label, o = {}) => ({
   kind: 'cfg', id: `${id}.${path.join('.')}`, label, ...o,
@@ -74,4 +74,24 @@ export function grid(k, base) {
     for (let i = -20; i <= 20; i++) out.add(+(base * (1 + i * 0.025)).toFixed(6));
   }
   return [...out].filter(v => (k.min === undefined || v >= k.min) && (k.max === undefined || v <= k.max)).sort((a, b) => a - b);
+}
+
+// 联合扰动的取值：所有参数同时在现值 ±width 内均匀随机取值，n 组。
+// cur：每个参数的当前值；base：其他要保留的取值（如候选的引擎常数）。每个参数都消耗一个随机数，缺规则时抽样也不错位。
+export function jointDraws(cur, base, n, seed, width) {
+  const rand = rng(seed), draws = [];
+  for (let d = 0; d < n; d++) {
+    const vals = {...base};
+    for (const k of KNOBS) {
+      const b = cur[k.id], u = rand();
+      if (b === undefined) continue;
+      const raw = b * (1 - width) + 2 * width * b * u;
+      let x = k.int ? Math.round(raw) : raw;
+      if (k.min !== undefined) x = Math.max(k.min, x);
+      if (k.max !== undefined) x = Math.min(k.max, x);
+      vals[k.id] = x; vals[`${k.id}#raw`] = raw;
+    }
+    draws.push(vals);
+  }
+  return draws;
 }

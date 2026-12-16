@@ -75,14 +75,34 @@ export function loadEngine(knobs = {}) {
     `const MOMENTUM_VOTE_LOOKBACKS=Object.freeze(${JSON.stringify([105, 116, 126, 137, 147].map(x => Math.max(1, Math.round(x * m.lookback / 126))))});`);
   s = replaceOnce(s, `const REVISION_ZERO_DAYS=63;`, `const REVISION_ZERO_DAYS=${k.rz};`);
   s = replaceOnce(s, `const FINANCING_RATE=.05;`, `const FINANCING_RATE=${k.fr};`);
+  const C = evaluate(s).CustomBacktest;
+  if (engineCache.size > 64) engineCache.clear();
+  engineCache.set(key, C);
+  return C;
+}
+
+function evaluate(s) {
   const ctx = {console, Date, Math, JSON, Number, Object, Array, Set, Map, WeakMap, Float64Array, Int8Array, Error, String, Boolean, isFinite, RegExp, Infinity, NaN, Symbol};
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(s, ctx);
-  const C = ctx.CustomBacktest;
-  if (engineCache.size > 64) engineCache.clear();
-  engineCache.set(key, C);
-  return C;
+  return ctx;
+}
+
+// 执行延迟用的引擎（引擎常数保持默认）：第 t 天按 t−lag(t) 天的目标成交，lag 默认 1（即原引擎）。
+// 用法：const E = loadDelayEngine(); E.setLag(t => 2); run(E.C, cfg)。
+let delayEngine;
+export function loadDelayEngine() {
+  if (delayEngine) return delayEngine;
+  let s = SRC;
+  s = replaceOnce(s, `const target=targets[targetIndex(t-1)],date=data.dates[t];`,
+    `const L=globalThis.LAG?globalThis.LAG(t):1;const target=targets[targetIndex(Math.max(0,t-L))],date=data.dates[t];`);
+  // "是否新进入抄底仓位"拿前一天实际用到的目标比较（延迟时不再是 t−2 的目标）
+  s = replaceOnce(s, `const previousTarget=targets[targetIndex(Math.max(0,t-2))];`,
+    `const previousTarget=t>start&&globalThis.PREV?globalThis.PREV:targets[targetIndex(Math.max(0,t-1-(globalThis.LAG?globalThis.LAG(t-1):1)))];globalThis.PREV=target;`);
+  const ctx = evaluate(s);
+  delayEngine = {C: ctx.CustomBacktest, setLag(f) { ctx.LAG = f; ctx.PREV = undefined; }};
+  return delayEngine;
 }
 
 // inputs：历史信号面板的路径（字符串），或 {panel, gfsi}（gfsi 为另一份 GFSI 信号文件的路径，如上游改动后的候选）。

@@ -14,8 +14,8 @@
 import {Worker} from 'node:worker_threads';
 import {availableParallelism} from 'node:os';
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
-import {readSettings, clone, rng, median, pct, frozenInputs} from './lib.mjs';
-import {KNOBS, applyValues, grid} from './knobs.mjs';
+import {readSettings, clone, median, pct, frozenInputs} from './lib.mjs';
+import {KNOBS, applyValues, grid, jointDraws} from './knobs.mjs';
 
 // ---------- 参数 ----------
 const argv = process.argv.slice(2), opt = {set: [], cfg: []};
@@ -103,20 +103,8 @@ async function study(name, cfg, values, inputs) {
   const scanKnobs = KNOBS.filter(k => k.id in cur && (!opt.quick || k.id in candValues || ['triangle.days', 'yellow.unlock.tdcThreshold'].includes(k.id)));
   const jobs = [job(cfg, values, inputs)], meta = [null];
   for (const k of scanKnobs) for (const v of grid(k, cur[k.id])) { jobs.push(job(cfg, {...values, [k.id]: v}, inputs)); meta.push({id: k.id, v}); }
-  const rand = rng(SEED), draws = [];
-  for (let d = 0; d < DRAWS; d++) {
-    const vals = {...values};
-    for (const k of KNOBS) {
-      const b = cur[k.id], u = rand();  // 每个参数都消耗一个随机数，缺规则时抽样也不错位
-      if (b === undefined) continue;
-      const raw = b * (1 - WIDTH) + 2 * WIDTH * b * u;
-      let x = k.int ? Math.round(raw) : raw;
-      if (k.min !== undefined) x = Math.max(k.min, x);
-      if (k.max !== undefined) x = Math.min(k.max, x);
-      vals[k.id] = x; vals[`${k.id}#raw`] = raw;
-    }
-    draws.push(vals); jobs.push(job(cfg, vals, inputs)); meta.push({draw: d});
-  }
+  const draws = jointDraws(cur, values, DRAWS, SEED, WIDTH);
+  draws.forEach((vals, d) => { jobs.push(job(cfg, vals, inputs)); meta.push({draw: d}); });
   const res = await runAll(jobs, name);
   const base = res[0], scans = {}, mc = [];
   res.slice(1).forEach((s, j) => {
