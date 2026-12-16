@@ -46,14 +46,18 @@ async function replayPrevious(old,current,targets){
   return {points,lastDate,amounts,applied,replay:{start,through:lastDate,days:points.length,sourceStrategyId:old.id}};
 }
 const source=await readFile(args.settings),document=JSON.parse(source),panel=await read('public/custom-inputs.json');
-if(document.inputHash!==panel.meta.inputHash)throw new Error('设置导出的研究输入哈希与本站不一致。');
+const exportPanel=args['export-panel']?await read(args['export-panel']):panel;
+if(document.inputHash!==exportPanel.meta.inputHash)throw new Error('设置导出的研究输入哈希与核验面板不一致。');
+if(['researchVersion','start','end'].some(key=>exportPanel.meta[key]!==panel.meta[key])){
+  throw new Error('设置导出与当前研究面板的版本或日期范围不一致。');
+}
 const config=await read('tracking/config.json'),previous=await read('tracking/state.json');
-if(C.usesTriangle(document.config)||C.usesTriangle(config.custom))panel.vixTermRelease=await read('public/vix-term-release.json');
-if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))panel.gfsiSignals=await read('public/gfsi-signals.json');
+if(C.usesTriangle(document.config)||C.usesTriangle(config.custom))exportPanel.vixTermRelease=panel.vixTermRelease=await read('public/vix-term-release.json');
+if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))exportPanel.gfsiSignals=panel.gfsiSignals=await read('public/gfsi-signals.json');
 const bbConfig=C.usesBb(document.config)?document.config:config.custom;
 const bbOas=C.usesBb(bbConfig)?await read('public/bb-oas.json'):null;
 const revisionZero=C.usesRevisionZero(document.config)?await read('public/revision-zero.json').then(validateRevisionZeroAsset):null;
-const frozen=C.withRevisionZeroInputs(C.withBbInputs(panel,bbConfig,bbOas),document.config,revisionZero);
+const frozen=C.withRevisionZeroInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),document.config,revisionZero);
 const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
 const custom={...validated,rules:validated.rules.filter(rule=>!C.isBottomRule(rule.id)||suppliedRules.has(rule.id))};
@@ -77,6 +81,13 @@ for(const key of ['cagr','mdd','mult','sharpe','turn_yr'])if(document.metrics?.[
 const previousCustom=C.validate({...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)},frozen);
 const result=registerCustomVersion(previous,config,custom,{id:args.id,startDate:args.start,registeredAt:args.at,sourceSettingsFile:basename(args.settings),sourceSettingsSHA256:createHash('sha256').update(source).digest('hex'),previousCustom});
 if(result.idempotent){console.log(JSON.stringify({idempotent:true,id:args.id}));process.exit(0);}
+if(exportPanel!==panel){
+  // Verify the exported metrics on their original panel, then use today's
+  // frozen inputs for the registered strategy's backtest and starting target.
+  const current=C.withRevisionZeroInputs(C.withBbInputs(panel,custom,bbOas),custom,revisionZero);
+  const {range,metrics}=C.run(current,custom);
+  result.audit.currentBacktest={inputHash:panel.meta.inputHash,range,metrics};
+}
 const extra=result.state.customRows||[];
 for(const r of extra){panel.dates.push(r.date);panel.returns.push(r.returns);panel.costs.push(r.costs);panel.tradable.push(r.tradable);panel.signals.push(r.signals);panel.yellowContext.tdc.push(r.tdc);panel.yellowContext.qqqDrawdown52.push(r.dd52);}
 if(C.usesDgs30(custom)){
