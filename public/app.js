@@ -11,7 +11,7 @@ let HISTORY_DETAILS = null;
 let historyLoadState = 'idle';
 let DAILY_HISTORY=null,dailyHistoryState='idle',chartRange=null,chartRangeDates=[],rangeFrame=null;
 let customResult = null, customReadings = null, historySource = 'original';
-let customExtension=null,latestVix=null,registeredStrategy=null;
+let customExtension=null,latestVix=null,registeredStrategy=null,UPSTREAM=null;
 let customChartWindow = 'inSample';
 const annotationFilters = new Set(ModelAnnotations.TYPES.map(t=>t.id));
 const strategyDetails = StrategyDetails.attach(s=>{
@@ -36,7 +36,7 @@ const selectedAllocation = () => allocationFamily==='custom'?registeredAllocatio
 const holdingText = (s) => s.holdings.length ? s.holdings.map(h => `${h.symbol} ${weight(h.weight)}`).join(' / ') : '无权益持仓';
 document.addEventListener('registered-strategy',event=>{
   registeredStrategy=event.detail;
-  if(DATA)renderAllocation();
+  if(DATA){renderAllocation();renderUpstream();}
 });
 
 function registeredAllocation(){
@@ -69,12 +69,20 @@ function init() {
   $('#credit-state-detail').textContent = models.credit.facts.at(-1);
   $('#fit-temperature').textContent = fmt(models.fit.temperature);
   $('#fit-tdc').textContent = fmt(models.fit.tdc);
+  $('#fit-blue-temperature').textContent = Number.isFinite(models.fit.blueTemperature)?fmt(models.fit.blueTemperature):'—';
+  $('#fit-red-threshold').textContent = Number.isFinite(models.fit.redThreshold)?`门槛 ${fmt(models.fit.redThreshold,1)}`:'';
+  $('#fit-blue-threshold').textContent = Number.isFinite(models.fit.blueThreshold)?`门槛 < ${models.fit.blueThreshold} · VIX ${Number.isFinite(models.fit.vix)?fmt(models.fit.vix,1):'—'} / ${models.fit.vixThreshold??30}`:'';
   $('#credit-spread').innerHTML = `${fmt(models.credit.spread,2)}<small>%</small>`;
   $('#credit-ma').innerHTML = `${fmt(models.credit.ma200,2)}<small>%</small>`;
   $('#credit-percentile').textContent = `${fmt(models.credit.percentile)} / 100`;
   $('#credit-percentile-fill').style.width = `${models.credit.percentile}%`;
   $('#credit-footnote').textContent = `源模型实际观察日 ${models.credit.observationDate || meta.cccObservationDate}；组合使用值 ${meta.cccObservationDate}，已按原规则滞后。历史分位不是风险概率。`;
-  $('#fit-events').innerHTML = models.fit.events.map(e=>`<div class="event-item"><i class="event-dot ${escapeHTML(e.type)}"></i><div class="event-info"><div><span>${escapeHTML(e.label)}</span><small>${e.age===null?'尚无记录':e.age+' 交易日前'}</small></div><p>${e.date || '—'}</p></div></div>`).join('');
+  const eventItem=e=>`<div class="event-item"><i class="event-dot ${escapeHTML(e.type)}"></i><div class="event-info"><div><span>${escapeHTML(e.label)}</span><small>${e.age===null?'尚无记录':e.age+' 交易日前'}</small></div><p>${e.date || '—'}</p></div></div>`;
+  $('#fit-events').innerHTML = models.fit.events.map(eventItem).join('');
+  $('#credit-events').innerHTML = (models.credit.events||[]).map(eventItem).join('');
+  renderFitWarnings(models.fit);
+  renderBb(models.credit.bb);
+  renderUpstream();
   $('#footer-date').textContent = `历史研究 · ${meta.backtestEnd || '2026-10-22'}`;
   render();
   renderMonitor();
@@ -104,6 +112,60 @@ function init() {
     if(active) $$('.nav-link').forEach(a=>a.classList.toggle('active',a.getAttribute('href') === `#${active.target.id}`));
   },{rootMargin:'-100px 0px -50% 0px',threshold:0});
   $$('.anchor-section').forEach(section=>observer.observe(section));
+}
+
+const LEVEL_TEXT={active:'生效中',watch:'接近触发',clear:'未触发'};
+function renderFitWarnings(fit){
+  const list=fit.warnings||[];
+  const host=$('#fit-warnings');
+  if(!list.length){host.innerHTML='<p class="warning-empty">源模型尚未提供预警明细。</p>';$('#fit-warning-count').textContent='';return;}
+  const order={active:0,watch:1,clear:2},sorted=[...list].sort((a,b)=>order[a.level]-order[b.level]);
+  const active=list.filter(w=>w.level==='active').length,watch=list.filter(w=>w.level==='watch').length;
+  $('#fit-warning-count').textContent=[active?`${active} 项生效`:'',watch?`${watch} 项接近触发`:'',!active&&!watch?'当前无预警':''].filter(Boolean).join(' · ')+(fit.regime?` · 温度区间：${fit.regime}`:'');
+  host.innerHTML=sorted.map(w=>`<details class="warning-item ${w.level}"><summary><i></i><b>${escapeHTML(w.label)}</b><span class="warning-level">${LEVEL_TEXT[w.level]||''}</span><span class="warning-status">${escapeHTML(w.status)}</span></summary><p>${escapeHTML(w.detail||'')}</p></details>`).join('');
+}
+function renderBb(bb){
+  const host=$('#credit-bb');host.hidden=!bb;if(!bb)return;
+  const p=n=>Number.isFinite(n)?`${fmt(n,2)}%`:'—';
+  $('#bb-date').textContent=`观察日 ${bb.date}`;
+  $('#bb-spread').textContent=p(bb.spread);$('#bb-ma200').textContent=p(bb.ma200);$('#bb-ma10').textContent=p(bb.ma10);
+  $('#bb-confirm').textContent=bb.confirmation||`BB ${bb.above200?'高于':'低于'} 200 日均线。`;
+  $('#bb-cap').textContent=bb.stressCap||(bb.falling?'BB 低于 10 日线且 10 日线下行（回落）。':'BB 未回落。');
+}
+function registeredRule(id){return registeredStrategy?.configSnapshot?.rules?.find(r=>r.id===id)??null;}
+function auxCard(id,{tag,level,value,sub,facts,usage}){
+  const card=document.getElementById(id);if(!card)return;
+  const t=card.querySelector('[data-aux-tag]');t.textContent=tag;t.className='tag '+(level==='active'?'green':level==='watch'?'amber':'');
+  card.classList.toggle('is-active',level==='active');
+  card.querySelector('[data-aux-value]').textContent=value;
+  card.querySelector('[data-aux-sub]').textContent=sub||'';
+  card.querySelector('[data-aux-facts]').innerHTML=(facts||[]).filter(Boolean).map(f=>`<li>${escapeHTML(f)}</li>`).join('');
+  const u=card.querySelector('[data-aux-usage]');u.textContent=usage||'';u.hidden=!usage;
+}
+function renderUpstream(){
+  const up=UPSTREAM||{},name=registeredStrategy?.name||'登记策略',cfg=registeredStrategy?.configSnapshot;
+  const ruleUse=(id,label)=>{const r=registeredRule(id);if(!r||r.action==='ignore')return `${name}：未使用此信号。`;
+    return `${name}：${label}后 ${r.days} 个交易日内，抄底至 ${r.value}× 底层敞口（优先级 ${r.priority}）。`;};
+  const g=up.gfsi;
+  if(g)auxCard('model-gfsi',{tag:g.bottomActive?'抄底窗口':'无底部信号',level:g.bottomActive?'active':g.pct3y>=80?'watch':'clear',
+    value:`${g.pct3y}`,sub:`GFSI ${g.gfsi} · 20 日前分位 ${g.pct3yPrev20??'—'} · 读数 ${g.date}`,
+    facts:[g.lastBottom?`最近底部信号 ${g.lastBottom}（${g.bottomAge} 个交易日前${g.bottomActive?`，仍在 ${g.windowDays} 日窗口内`:''}）`:'尚无底部信号',
+      g.lastTop?`最近顶部预警 ${g.lastTop.date} · ${g.lastTop.verdict}`:'',
+      ...(g.recent||[]).filter(r=>r.date>(g.lastBottom||'')&&r.kind!=='顶部预警').map(r=>`${r.date} ${r.kind}（${r.verdict}，不参与持仓）`)],
+    usage:ruleUse('gfsi','底部信号')});
+  const v=up.vix;
+  if(v)auxCard('model-vix',{tag:v.active?'持仓窗口':'未触发',level:v.active?'active':'clear',
+    value:v.lastEvent||'—',sub:v.age!==null?`${v.age} 个交易日前 · 数据至 ${v.through}`:'',
+    facts:[v.blueDate?`对应实心蓝点 ${v.blueDate}，等待 ${v.wait} 日后期限结构恢复`:'',`历史共 ${v.count} 次；此前 ${(v.recent||[]).slice(1).map(r=>r.date).join('、')||'—'}`],
+    usage:ruleUse('triangle','触发')});
+  const r=up.revision;
+  if(r){const sign=n=>Number.isFinite(n)?(n>0?'+':'')+fmt(n,2):'—';
+    auxCard('model-revision',{tag:r.active?'闸门暂停中':r.watch?'下修加速':'未触发',level:r.active?'active':r.watch?'watch':'clear',
+    value:Number.isFinite(r.x13)?`${sign(r.x13)}%`:'—',sub:`修正加速度 ${sign(r.a8)} · 周报 ${r.date}`,
+    facts:[r.lastEvent?`最近零点 ${r.lastEvent}${r.active?`，熊市闸门暂停 ${r.windowDays} 个交易日内`:''}`:'尚无零点',
+      '零点：13 周纯修正为负时，修正加速度由负转正（下修速度见顶）。'],
+    usage:cfg?.revisionZeroGateReleaseEnabled&&cfg?.bearGateEnabled?`${name}：零点后暂停熊市闸门 ${r.windowDays} 个交易日。`:`${name}：未使用此信号。`});}
+  $('#aux-models').hidden=!(g||v||r);
 }
 
 function render() {
@@ -136,8 +198,10 @@ function renderAllocation() {
 function renderAllocationDetails(current) {
   $('#allocation-title').textContent = displayName(current);
   $('#allocation-date').textContent = `信号日 ${current.signalDate || DATA.meta.signalDate} · ${current.liveStatus==='blocked'?'保留最后完整结果':'次日收盘成交'}`;
-  $('#position-status').textContent = current.exposure === 0 ? '风控 · 防守' : current.exposure < 0 ? '风控 · 反向' : current.exposure < current.baseExposure ? '风控 · 减仓' : '常态持有';
-  $('#position-status').className = 'tag '+(current.exposure===0?'amber':'green');
+  const capped=current.allocationBreakdown?.steps?.some(x=>x.kind==='volatilityCap'),bottom=current.allocationBreakdown?.steps?.[0]?.kind==='target'&&current.allocationBreakdown.steps[0].value>current.baseExposure;
+  if(current.configSnapshot&&(capped||bottom)){$('#position-status').textContent=(bottom?'抄底':'常态')+(capped?' · 压力封顶':'');$('#position-status').className='tag '+(capped?'amber':'green');}
+  else $('#position-status').textContent = current.exposure === 0 ? '风控 · 防守' : current.exposure < 0 ? '风控 · 反向' : current.exposure < current.baseExposure ? '风控 · 减仓' : '常态持有';
+  if(!(current.configSnapshot&&(capped||bottom)))$('#position-status').className = 'tag '+(current.exposure===0?'amber':'green');
   $('#exposure-value').textContent = `${fmt(current.exposure,2)}×`;
   $('#underlying-label').textContent = current.exposure===0?'BIL 现金类持仓':(current.selection==='SOXX'?'半导体底层敞口':'纳指底层敞口');
   const equity = Math.min(1,current.holdings.reduce((sum,h)=>sum+h.weight,0));
@@ -169,23 +233,91 @@ function renderHoldings(current){
   });
 }
 
-function renderReasons(s) {
-  if(s.configSnapshot){
-    const [first,...rest]=s.reasons;
-    $('#reason-list').innerHTML=`<div class="reason active"><div><h4>${escapeHTML(s.state)}</h4><p>${escapeHTML(first?.detail??'')}</p></div></div>`+
-      (rest.length?`<details class="all-rules"><summary>查看其余持仓依据 <span>＋</span></summary><div>${rest.map(r=>`<p>${escapeHTML(r.detail)}</p>`).join('')}</div></details>`:'');
-    $('#reason-result').textContent=`→  ${s.formula}`;
-    return;
+const x2=n=>`${fmt(n,2).replace(/\.?0+$/,'')}×`;
+function holdingSentence(s){
+  const parts=s.holdings.map(h=>`${h.symbol} ${weight(h.weight)}`);
+  if(s.cash>1e-9)parts.push(`BIL ${weight(s.cash)}`);
+  const underlying=s.selection==='SOXX'?'半导体':'纳指';
+  return `当前持有 <b>${escapeHTML(parts.join(' + ')||'BIL 100%')}</b>${s.cash<-1e-9?`（融资 ${weight(-s.cash)}）`:''}，相当于 <b>${x2(s.exposure)} ${underlying}</b>底层敞口。`;
+}
+function stepText(step){
+  const v=step.value;
+  if(step.kind==='target')return {node:x2(v),text:`${step.label}：目标 ${x2(v)}`};
+  if(step.kind==='ladder')return {node:x2(step.after),text:`蓝点分批第 ${step.count}/${step.steps} 批，上限 ${x2(step.cap)}`};
+  if(step.kind==='cap')return {node:x2(step.after),text:`${step.label}：上限 ${x2(v)}`};
+  if(step.kind==='volatilityCap')return {node:x2(step.after),text:`CCC 极端压力封顶：min(${step.maxExposure}×, ${fmt(step.riskBudget*100,0)}% ÷ ${step.monitorAsset} 10日波动率 ${fmt(step.volatility*100,1)}%) = ${x2(v)}`};
+  return {node:x2(step.after),text:v===0?`${step.label}：清仓`:`${step.label}：× ${fmt(v,2).replace(/\.?0+$/,'')}`};
+}
+function chainMarkup(base,baseLabel,nodes){
+  return `<div class="position-chain"><span class="chain-node"><small>${escapeHTML(baseLabel)}</small><b>${x2(base)}</b></span>${nodes.map((n,i)=>`<span class="chain-arrow">→</span><span class="chain-node${i===nodes.length-1?' final':''}"><small>${escapeHTML(n.label)}</small><b>${n.value}</b></span>`).join('')}</div>`;
+}
+const reasonCard=(title,status,detail,cls='active')=>`<div class="reason ${cls}"><div><h4>${escapeHTML(title)}${status?`<span class="tiny-status">${escapeHTML(status)}</span>`:''}</h4><p>${escapeHTML(detail)}</p></div></div>`;
+const firstSentence=t=>String(t||'').split(/(?<=。)/)[0];
+const tidyNumbers=t=>String(t||'').replace(/(-?\d+\.\d{3,})(%|×)?/g,(m,n,u='')=>Number(n).toFixed(2).replace(/\.?0+$/,'')+u);
+function bbSentence(t){
+  const m=/BB ([\d.]+)% · BB200 ([\d.]+)% · BB10 ([\d.]+)%。确认 (是|否)，回落 (是|否)/.exec(t||'');
+  if(!m)return tidyNumbers(t);
+  return `BB 利差 ${m[1]}%（200日线 ${Number(m[2]).toFixed(2)}%，10日线 ${Number(m[3]).toFixed(2)}%）：${m[4]==='是'?'已确认 CCC 高于线信号':'未确认 CCC 高于线信号'}，${m[5]==='是'?'已回落':'未回落'}。`;
+}
+function customReasons(s){
+  const reasons=(s.reasons||[]).map(r=>r.detail),find=pre=>reasons.find(t=>t.startsWith(pre));
+  const bd=s.allocationBreakdown||{steps:[],skipped:[]},steps=bd.steps||[],skipped=bd.skipped||[];
+  const asset=s.selection||'QQQ',base=bd.baseExposure??s.baseExposure;
+  const rule=steps[0]&&!['熊市闸门','回撤闸'].includes(steps[0].label)?steps[0]:null;
+  const capStep=steps.find(x=>x.kind==='volatilityCap');
+  const why=steps.length?steps.map(x=>stepText(x).text).join('；'):`没有预警生效，按常态 ${x2(base)} 持有`;
+  let html=`<p class="position-summary">${holdingSentence(s)}<br>原因：${escapeHTML(why)}。</p>`;
+  html+=chainMarkup(base,`常态 ${asset}`,steps.map(x=>({label:x.kind==='volatilityCap'?'压力封顶':x.label,value:stepText(x).node})));
+  html+='<p class="reason-group-title">决定仓位的规则</p>';
+  const momentum=find('选品方法');
+  html+=reasonCard(`常态起点：${asset} ${x2(base)}`,'基准',momentum?tidyNumbers(momentum.replace(/^选品方法 /,'动量选品（').replace(/。 /,'）：').replace(/\s+/g,' ')):`固定持有 ${asset} 底层。`,'');
+  for(const step of steps){
+    if(step.kind==='volatilityCap'){
+      const release=reasons.find(t=>t.startsWith('CCC压力位蓝点限制'))||'';
+      const releaseNote=/解除封顶另需[^。]*。/.exec(release)?.[0]||'';
+      html+=reasonCard('CCC 极端压力封顶','当前生效',`CCC 252日分位 ≥ 95，所有多头目标都受波动率上限约束：${stepText(step).text.replace('CCC 极端压力封顶：','')}。目标从 ${x2(step.before)} 降到 ${x2(step.after)}，蓝点和抄底也不能越过此上限。${releaseNote}压力解除即撤销上限。`);
+    }else if(step===rule){
+      const detail=reasons.find(t=>t.startsWith(step.label+'：')||t.startsWith(step.label+'（'))||stepText(step).text;
+      html+=reasonCard(`${step.label}：${stepText(step).text.replace(step.label+'：','')}`,'已采用',detail);
+    }else html+=reasonCard(stepText(step).text,'当前生效',firstSentence(find(step.label))||'');
   }
-  const base = s.reasons[0];
-  const creditReasons=s.reasons.filter(r=>r.active && r!==base && !['红点窗口','黄点锁仓'].includes(r.title));
-  const timingActive=s.reasons.some(r=>['红点窗口','黄点锁仓'].includes(r.title) && r.matched);
+  if(skipped.length){
+    html+='<p class="reason-group-title">同时生效但未采用</p>';
+    html+=reasonCard(skipped.map(x=>`${x.label} ${x.kind==='multiply'?'× '+x.value:x.kind==='target'?'目标 '+x2(x.value):''}`).join('、'),'未采用',
+      `${skipped.map(x=>`${x.label}（优先级 ${x.priority}）${x.reason}`).join('；')}。${rule?`同日只采用优先级最高的规则：${rule.label}。`:''}`,'muted');
+  }
+  const context=[];
+  const gate=find('熊市闸门');
+  if(gate&&!steps.some(x=>x.label==='熊市闸门')){
+    const m=/乘数 = [^=；]*= ([\d.]+)/.exec(gate)?.[1]||/常态多头乘数为0/.test(gate)&&'0';
+    context.push(`熊市闸门${m?`乘数 ${fmt(Number(m),2)}`:''}：${rule&&/抄底|GFSI|vix/.test(rule.label+(find(rule.label)||''))?'抄底仓位不受闸门影响':'未作用于本次目标'}。`);
+  }
+  const yellow=reasons.find(t=>t.startsWith('黄点'));if(yellow)context.push(tidyNumbers(firstSentence(yellow)));
+  const bb=find('BB ');if(bb)context.push(bbSentence(bb));
+  const blue=reasons.find(t=>/蓝点分批(生效|候选)/.test(t)&&!steps.some(x=>x.kind==='ladder'));if(blue)context.push(firstSentence(blue));
+  if(context.length){html+='<p class="reason-group-title">背景状态（不改变本次仓位）</p>';html+=reasonCard('其他规则的当前状态','',context.join(' '),'muted');}
+  html+=`<details class="all-rules"><summary>查看完整持仓依据（${reasons.length} 条） <span>＋</span></summary><div>${reasons.map(t=>`<p>${escapeHTML(t)}</p>`).join('')}</div></details>`;
+  return html;
+}
+function originalReasons(s){
+  const base=s.reasons[0];
+  const timing=s.reasons.filter(r=>['红点窗口','黄点锁仓'].includes(r.title));
+  const timingActive=timing.some(r=>r.matched);
+  const creditReasons=s.reasons.filter(r=>r.active&&r!==base&&!['红点窗口','黄点锁仓'].includes(r.title));
+  const why=[timingActive?`最优拟合离场约束生效（${timing.filter(r=>r.matched).map(r=>r.title).join('、')}）`:'',
+    ...creditReasons.map(r=>r.title),!timingActive&&!creditReasons.length?'没有预警或风控生效，按常态持有':''].filter(Boolean).join('；');
+  let html=`<p class="position-summary">${holdingSentence(s)}<br>原因：${escapeHTML(why)}。${timingActive?'':'最优拟合当前不限制参与。'}</p>`;
   const steps=[
-    {title:s.family==='simple'?'从纳指常态敞口出发':'月度动量选品，确定常态敞口',detail:base.detail,active:false,status:'基准'},
-    {title:timingActive?'最优拟合：当前有离场约束':'最优拟合：当前允许参与',detail:(s.reasons.find(r=>r.title==='红点窗口')?.detail || '') + ' ' + (s.reasons.find(r=>r.title==='黄点锁仓')?.detail || ''),active:timingActive,status:timingActive?'条件命中':'未限制'},
-    {title:creditReasons.length?'信用与风控：调整敞口':'其它风控：当前无额外限制',detail:creditReasons.map(r=>r.detail).join(' ') || '当前没有生效的额外风控乘数，按择时状态与常态敞口执行。',active:creditReasons.length>0,status:creditReasons.length?'当前生效':'未限制'}
+    {title:s.family==='simple'?`常态起点：纳指 ${x2(s.baseExposure)}`:`常态起点：动量选品后 ${x2(s.baseExposure)}`,detail:base.detail,cls:'',status:'基准'},
+    {title:timingActive?'最优拟合：离场约束生效':'最优拟合：允许参与',detail:timing.map(r=>r.detail).join(' '),cls:timingActive?'active':'muted',status:timingActive?'当前生效':'未限制'},
+    ...(creditReasons.length?creditReasons.map(r=>({title:r.title,detail:r.detail,cls:'active',status:'当前生效'})):[{title:'信用与其他风控：无额外限制',detail:'当前没有生效的风控乘数。',cls:'muted',status:'未限制'}])
   ];
-  $('#reason-list').innerHTML = steps.map((r,i)=>`<div class="reason ${r.active?'active':''}"><span class="reason-number">0${i+1}</span><div><h4>${r.title}<span class="tiny-status">${r.status}</span></h4><p>${escapeHTML(r.detail)}</p></div></div>`).join('')+`<details class="all-rules"><summary>查看全部 ${s.reasons.length} 项规则 <span>＋</span></summary><div>${s.reasons.map(r=>`<p><strong>${escapeHTML(r.title)}${r.active?' · 生效':''}</strong>${escapeHTML(r.detail)}</p>`).join('')}</div></details>`;
+  html+=steps.map(x=>reasonCard(x.title,x.status,x.detail,x.cls)).join('');
+  html+=`<details class="all-rules"><summary>查看全部 ${s.reasons.length} 项规则 <span>＋</span></summary><div>${s.reasons.map(r=>`<p><strong>${escapeHTML(r.title)}${r.active?' · 生效':''}</strong>${escapeHTML(r.detail)}</p>`).join('')}</div></details>`;
+  return html;
+}
+function renderReasons(s) {
+  $('#reason-list').innerHTML=s.configSnapshot?customReasons(s):originalReasons(s);
   $('#reason-result').textContent = `→  ${s.formula}`;
 }
 
@@ -564,6 +696,7 @@ async function refreshLive() {
     if(payload.researchHistory?.version===researchVersion)researchExtension=payload.researchHistory;
     customExtension=payload.customHistory??customExtension;
     latestVix=payload.vixTermRelease??latestVix;
+    UPSTREAM=payload.upstream??UPSTREAM;
     $('#loading-error').hidden=true;
     try{localStorage.setItem('dual-model-last-verified',JSON.stringify({schema:1,data:DATA,monitor:MONITOR,researchHistory:researchExtension}));}catch{}
     init();

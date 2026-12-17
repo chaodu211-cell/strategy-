@@ -5,6 +5,7 @@
   const title=s=>s.id.startsWith('fitted-')?'拟合·'+({conservative:'稳健',balanced:'均衡',aggressive:'进取'}[s.id.split('-')[1]]||s.name):s.name;
   const selected=new Set(),known=new Set();let data=null,index=0,focus=null;
   const svg=$('#forward-chart');
+  const weightText=w=>Object.entries(w||{}).filter(([,v])=>Math.abs(v)>1e-8).map(([k,v])=>`${k==='BIL'&&v<0?'融资负债':k} ${(Math.abs(v)*100).toFixed(1)}%`).join(' / ')||'—';
   function points(s){return data.validation?.strategies[s.id]??(s.points.length?s.points:[s.latest]);}
   function draw(){
     if(!data)return;
@@ -24,12 +25,18 @@
         html+=`<path d="${path}" fill="none" stroke="${color}" stroke-width="${s.id===focus?3:1.8}"${replayed?' stroke-dasharray="5 4"':''}/>`;
       }
       html+=ps.map(p=>`<circle cx="${X(p.date)}" cy="${Y(p.nav)}" r="${ps.length===1?5:2}" fill="${color}"/>`).join('');
+      // 仓位变动点：收盘实际调仓的日期画空心菱形，所选策略画得更大。
+      const size=s.id===focus?5.5:3.6;
+      html+=ps.map((p,i)=>i>0&&p.rebalanced?`<path class="forward-trade${s.id===focus?' focus':''}" d="M${X(p.date)},${Y(p.nav)-size} l${size},${size} l-${size},${size} l-${size},-${size} z" fill="#fff" stroke="${color}" stroke-width="${s.id===focus?2:1.4}"><title>${esc(title(s))} ${p.date} 调仓：${esc(weightText(ps[i-1].weights))} → ${esc(weightText(p.weights))}</title></path>`:'').join('');
     }
     html+=`<line x1="${X(dates[index])}" x2="${X(dates[index])}" y1="32" y2="282" stroke="#89968f" stroke-dasharray="4 5"/><text x="70" y="310" fill="#76827d" font-size="12">${dates[0]}</text><text x="940" y="310" text-anchor="end" fill="#76827d" font-size="12">${dates.at(-1)}</text>`;
     svg.innerHTML=html;svg.setAttribute('aria-label',`从${dates[0]}开始的策略净值。当前查看${dates[index]}；方向键选择交易日。`);
     const strategy=strategies.find(s=>s.id===focus)||strategies[0],point=points(strategy).find(p=>p.date===dates[index]);
-    $('#forward-detail').innerHTML=point?`<div class="forward-detail-heading"><strong>${esc(title(strategy))} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)}</span></div><p><b>${esc(point.state)}</b> · ${Object.entries(point.weights||{}).filter(([,w])=>Math.abs(w)>1e-8).map(([s,w])=>`${esc(s==='BIL'&&w<0?'融资负债':s)} ${(Math.abs(w)*100).toFixed(2)}%`).join(' / ')}</p><p>${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${point.rebalanced?'收盘已调仓':'持仓估值 / 基准'}</p><div class="forward-reasons">${(point.reasons||[]).map(r=>'<p>'+esc(r)+'</p>').join('')}</div>`:'<p>该策略在此日尚无记录。</p>';
+    $('#forward-detail').innerHTML=point?`<div class="forward-detail-heading"><strong>${esc(title(strategy))} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)}</span></div><p><b>${esc(point.state)}</b> · ${Object.entries(point.weights||{}).filter(([,w])=>Math.abs(w)>1e-8).map(([s,w])=>`${esc(s==='BIL'&&w<0?'融资负债':s)} ${(Math.abs(w)*100).toFixed(2)}%`).join(' / ')}</p><p>${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${point.rebalanced?'收盘已调仓':'持仓估值 / 基准'}</p>${(()=>{const ps=points(strategy),i=ps.indexOf(point);return point.rebalanced&&i>0?`<p class="forward-trade-note">◇ 仓位变动：${esc(weightText(ps[i-1].weights))} → ${esc(weightText(point.weights))}</p>`:'';})()}<div class="forward-reasons">${(point.reasons||[]).map(r=>'<p>'+esc(r)+'</p>').join('')}</div>`:'<p>该策略在此日尚无记录。</p>';
     $('#forward-date').textContent=dates[index];
+    const trades=points(strategy).map((p,i,ps)=>i>0&&p.rebalanced?{p,prev:ps[i-1]}:null).filter(Boolean);
+    const host=$('#forward-trades');
+    if(host)host.innerHTML=`<p class="forward-meta"><b>${esc(title(strategy))}</b> 自 ${esc(points(strategy)[0]?.date??'')} 起 ${trades.length} 次仓位变动（图中 ◇ 标记）。</p>`+(trades.length?`<div class="table-scroll"><table><thead><tr><th>成交日</th><th>信号日</th><th>调仓前</th><th>调仓后</th><th>依据</th></tr></thead><tbody>${trades.reverse().map(({p,prev})=>`<tr><td>${esc(p.date)}</td><td>${esc(p.signalDate||'—')}</td><td>${esc(weightText(prev.weights))}</td><td><strong>${esc(weightText(p.weights))}</strong></td><td>${esc(p.state||'')}</td></tr>`).join('')}</tbody></table></div>`:'');
   }
   function registrationPanel(){
     const current=data.strategies.find(s=>s.configSnapshot&&s.id.startsWith('custom-')),archives=data.archivedStrategies||[],host=$('#forward-registration');

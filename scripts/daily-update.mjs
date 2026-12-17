@@ -7,6 +7,7 @@ import {loadGfsiSignals,loadRemoteSources} from '../worker/sources.js';
 import {calculateLive,rebaseSeed} from '../lib/live-engine.js';
 import {advanceLedger,queueTargets,publicLedger} from '../lib/forward-ledger.js';
 import {latestModels} from '../worker/index.js';
+import {gfsiSummary,vixSummary,revisionSummary} from '../lib/upstream-summary.js';
 import {extendDgs30} from './dgs30.mjs';
 import {refreshBbOas,validateBbAsset} from './bb-oas.mjs';
 import {previousReportFriday,refreshRevisionZero,validateRevisionZeroAsset} from './revision-zero.mjs';
@@ -210,6 +211,21 @@ if(live){
   live.researchHistory=researchHistory;
   if(customExtension)live.customHistory=customExtension;
   if(vixTermRelease)live.vixTermRelease=vixTermRelease;
+  // 上游检测模型的当前读数，仅供页面展示，不参与持仓计算。
+  const calendar=remote?.best?.data?.series?.dates??market?.rows?.map(r=>r.date)??[];
+  const upstream={...(live.upstream??{})};
+  if(calendar.length){
+    if(vixTermRelease)upstream.vix=vixSummary(vixTermRelease,calendar);
+    if(revisionZero)upstream.revision=revisionSummary(revisionZero,calendar);
+    if(gfsiSignals?.sourceRevision){
+      try{
+        const base=`https://raw.githubusercontent.com/chaodu211-cell/GFSI/${gfsiSignals.sourceRevision}/output/web/`;
+        const [daily,signals]=await Promise.all(['daily.csv','signals.csv'].map(file=>fetch(base+file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})));
+        upstream.gfsi=gfsiSummary(daily,signals,gfsiSignals,calendar);
+      }catch(error){status.warnings.push('GFSI 读数展示暂不可用：'+error.message);}
+    }
+  }
+  if(Object.keys(upstream).length)live.upstream=upstream;
   live.monitor={...live.monitor,checkedAt,status:status.status,warnings:status.warnings};
 }
 state.lastCheck=status;

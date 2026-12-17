@@ -1,5 +1,6 @@
 import { loadRemoteSources } from './sources.js';
 import { calculateLive, rebaseSeed } from '../lib/live-engine.js';
+import { fitWarnings, bbReading } from '../lib/upstream-summary.js';
 
 // ASSETS, BASE_DATA and LIVE_SEED are injected by the deterministic build.
 const POLL_SECONDS=60;
@@ -31,6 +32,8 @@ export function latestModels(base,remote) {
       facts:[redOn?`红点仍在30个交易日的离场窗口内，最近信号距今${redAge}日。`:'最近红点已超出30个交易日离场窗口。',locked?'黄点锁仓尚未解除。':`当前黄点未锁仓；TDC ${fit.tdc}。`,'此处是最新源模型读数，组合持仓使用各自标注的完整输入日期。'],
       currentFlags:{...fit},sourceHealth:best.source.health,sourceGeneratedAt:best.source.publishedAt,
     };
+    try{Object.assign(models.fit,fitWarnings(best.data));}catch{}
+    
   }
   if(remote.credit) {
     const source=remote.credit,ccc=source.data.series.ccc,cur=ccc.cur;
@@ -41,6 +44,7 @@ export function latestModels(base,remote) {
       observationDate:ccc.latest.date,signalDate:cur.date,calculationDate:cur.date,events,topAge:events[0].age,bottomAge:events[1].age,
       facts:['历史分位反映252日相对位置，并不是未来下跌概率。','高于200日均线不等于当天利差环比上升。',`源利差观察日 ${ccc.latest.date}；指标在纳指日历 ${cur.date} 计算。组合仍遵循额外滞后一交易日规则。`],
       sourceHealth:source.source.health,sourceGeneratedAt:source.source.publishedAt,
+      bb:bbReading(source.data.bb),lastBottom:cur.last_bot??null,lastTop:cur.last_top??null,aboveSince:cur.above_since??null,
     };
   }
   return models;
