@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "strategyId": "custom-exeter-15c",
+  "previousStrategyId": "custom-exeter-15",
+  "name": "Exeter",
+  "startDate": "2026-12-17",
+  "registeredAt": "2026-12-17T13:55:15Z",
+  "configVersion": "fc5208bd7b7885bb6e6113f50894e01de5e8248006aa9e4ff819a837e8807955",
+  "sourceSettingsFile": "自定义策略_设置 (15).json",
+  "sourceSettingsSHA256": "0470e86309f8d8e6ec67ffa85e25250b58778cbc7d21d08501ea89f35b3e3981",
+  "previousConfigHash": "46fc532a08a1bfeda928c3203cc51cbc929b198ba31a3a933cc3b69058c18e18",
+  "nextConfigHash": "aa034b09703529470fb2100d0224fce45f7ef32c3c730d81d60c9d20fcb03605",
+  "previousPointsHash": "c35ae1196bfb8ae6581bc2f074ef7f9bc3b5a5a09fa0039c62d4658924d3e439",
+  "previousPointsCount": 1,
+  "previousLastDate": "2026-12-16",
+  "configSnapshot": {
+    "schemaVersion": 1,
+    "name": "Exeter",
+    "asset": "momentum",
+    "momentum": {
+      "lookback": 126,
+      "skip": 21,
+      "frequency": "monthly",
+      "buffer": 0,
+      "weakness": {
+        "short": 21,
+        "long": 63,
+        "frequency": "weekly"
+      },
+      "longBond": {
+        "series": "DGS30",
+        "lag": 1,
+        "lookback": 126,
+        "onBp": 50,
+        "offBelowBp": 40
+      },
+      "method": "combined",
+      "lookbackVote": true
+    },
+    "bearGateEnabled": true,
+    "bearGateMethod": "ensemble",
+    "revisionZeroGateReleaseEnabled": true,
+    "drawdownGateEnabled": false,
+    "cccStressBlueLimitEnabled": true,
+    "cccAboveBbConfirmEnabled": true,
+    "cccStressBbReleaseEnabled": true,
+    "gfsiAboveCapEnabled": true,
+    "blueCappedCompareEnabled": true,
+    "baseExposure": 3,
+    "band": 0.25,
+    "costMultiplier": 1,
+    "allowSynthetic": true,
+    "rules": [
+      {
+        "id": "red",
+        "action": "flat",
+        "value": 0,
+        "days": 30,
+        "priority": 99
+      },
+      {
+        "id": "red_ad",
+        "action": "flat",
+        "value": 0,
+        "days": 30,
+        "priority": 99
+      },
+      {
+        "id": "blue",
+        "action": "blue_ladder",
+        "value": 3,
+        "days": 40,
+        "priority": 95,
+        "steps": 10,
+        "onlyIfNotLower": true,
+        "asset": "inherit"
+      },
+      {
+        "id": "blue_soft",
+        "action": "ignore",
+        "value": 1,
+        "days": 20,
+        "priority": 20
+      },
+      {
+        "id": "yellow",
+        "action": "flat",
+        "value": 0,
+        "unlock": {
+          "tdcEnabled": true,
+          "tdcThreshold": 60,
+          "priceEnabled": true,
+          "repairPct": 3,
+          "blueEnabled": true
+        },
+        "priority": 95
+      },
+      {
+        "id": "ccc_top",
+        "action": "scale",
+        "value": 0.7,
+        "days": 63,
+        "priority": 60,
+        "stackWithCredit": true
+      },
+      {
+        "id": "ccc_bot",
+        "action": "ignore",
+        "value": 1,
+        "days": 20,
+        "priority": 40
+      },
+      {
+        "id": "ccc_stress",
+        "action": "scale",
+        "value": 0.25,
+        "days": 1,
+        "priority": 90
+      },
+      {
+        "id": "ccc_above",
+        "action": "scale",
+        "value": 0.5,
+        "days": 1,
+        "priority": 80
+      },
+      {
+        "id": "triangle",
+        "action": "scale",
+        "value": 4,
+        "days": 34,
+        "priority": 99
+      },
+      {
+        "id": "gfsi",
+        "action": "scale",
+        "value": 4,
+        "days": 53,
+        "priority": 94
+      }
+    ],
+    "start": "2007-01-03",
+    "end": "2026-10-22",
+    "financingAnnualRate": 0.05
+  },
+  "dgs30CSVHash": "f9c509f9646ee329f4f5437b43017275397cfb7d5df313f353696a058c5424ad",
+  "replay": {
+    "start": "2026-12-14",
+    "through": "2026-12-16",
+    "days": 2,
+    "sourceStrategyId": "custom-exeter-15",
+    "carriedFrom": "custom-exeter-bb",
+    "carriedFromDate": "2026-12-14"
+  },
+  "gfsiSignalDates": [
+    "2011-08-09",
+    "2014-10-16",
+    "2015-08-24",
+    "2016-01-07",
+    "2020-03-05",
+    "2020-09-24",
+    "2021-03-08",
+    "2022-01-24",
+    "2024-08-05",
+    "2025-04-07",
+    "2026-03-30"
+  ],
+  "revisionZero": {
+    "commitSHA": "dcc71ddc6e7986c1c9cbe583174e221e37819107",
+    "htmlSHA256": "8834558be7497596a7ea7f44cbb64ed4e6350d58c1b0a12ed70eac484b889400",
+    "through": "2026-12-11"
+  },
+  "inputHash": "0956954111bac90577ce268312789641f116a7e65ba7cb401ab7ed77e707a77c",
+  "backtestMetricsVerified": true,
+  "initialTarget": {
+    "configVersion": "fc5208bd7b7885bb6e6113f50894e01de5e8248006aa9e4ff819a837e8807955",
+    "signalDate": "2026-12-16",
+    "weights": {
+      "TQQQ": 0.5932190759899303,
+      "BIL": 0.4067809240100697
+    },
+    "selection": "QQQ",
+    "state": "GFSI · 抄底仓位 · CCC压力位蓝点限制",
+    "reasons": [
+      "熊市闸门（四类投票）：200日线且均线下行 7/9、收盘高于均线 0/3、月线 0/3、动量 3/3 看多（月线与动量按 2026-11-30 月末收盘判断）；乘数 = 四类看多比例的平均 = 0.444444。常态多头 × 0.444444；比较基准 4× → 4×。本次采用独立配置或原目标已非多头。 黄点锁仓与空头配置保留；蓝点抄底仍按敞口比较及自定义优先级执行。次一交易日收盘成交；看多比例回升即按比例恢复。",
+      "GFSI：抄底仓位，QQQ 4 倍底层敞口。信号日 2026-11-02，有效 53 个交易日（含信号日）；优先级 94。",
+      "抄底仓位首次生效时，次一交易日收盘一次性调整至目标。熊市闸门跳过该仓位。",
+      "选品方法 综合方法。 月度动量（2026-12-01）选 QQQ，QQQ -7.262631%，SOXX -21.979052%，回看投票 SOXX 0/5。 相对走弱未触发。 DGS30 过滤关闭，2026-12-15 较 2026-06-16 变动 31 bp。 动量选品结果 QQQ。",
+      "黄点已于 2026-03-27 信号日解除：出现实心蓝点，永久解除本次黄点锁定。解除后执行其他有效规则或常态；未出现新黄点前不重新锁定。",
+      "同时生效：GFSI（94）、信用压力（分位≥95）（90）、利差高于200日线（80）；采用优先级最高者，同级按设置表顺序。",
+      "CCC压力位蓝点限制：CCC极端压力（252日分位≥95）成立；监测当日默认标的（常态底层）QQQ 的10日年化实现波动率 28.095298%（复权日收益样本标准差 × √252，含信号日）。多头上限 min(3, 50% / 28.095298%) = 1.779657×；本层前目标 4× → 最终目标 1.779657×。已限制最终多头，蓝点优先级也不能越过此上限。 解除封顶另需纳指（QQQ）收盘高于10日均线：不满足。 压力解除即撤除此上限，目标回到其他规则结果，不等待账户净值修复；实际成交仍按次一交易日收盘及再平衡带执行。",
+      "BB 2.41% · BB200 1.79365% · BB10 2.2%。确认 是，回落 否。因BB未确认跳过高于线规则：否。因BB回落且纳指高于10日线解除封顶：否。"
+    ],
+    "allocationBreakdown": {
+      "baseExposure": 3,
+      "steps": [
+        {
+          "label": "GFSI",
+          "kind": "target",
+          "value": 4,
+          "before": 3,
+          "after": 4
+        },
+        {
+          "label": "CCC压力位蓝点限制",
+          "kind": "volatilityCap",
+          "value": 1.7796572279697909,
+          "monitorAsset": "QQQ",
+          "volatility": 0.2809529791140698,
+          "riskBudget": 0.5,
+          "maxExposure": 3,
+          "factor": 0.4449143069924477,
+          "before": 4,
+          "after": 1.7796572279697909
+        }
+      ],
+      "skipped": [
+        {
+          "label": "信用压力（分位≥95）",
+          "priority": 90,
+          "kind": "multiply",
+          "value": 0.25,
+          "reason": "优先级未选中"
+        },
+        {
+          "label": "利差高于200日线",
+          "priority": 80,
+          "kind": "multiply",
+          "value": 0.5,
+          "reason": "优先级未选中"
+        }
+      ]
+    },
+    "gfsiSignalDate": "2026-11-02",
+    "observedAt": "2026-12-17T13:55:15Z"
+  }
+}

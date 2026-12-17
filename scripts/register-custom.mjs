@@ -11,7 +11,7 @@ import '../public/custom-backtest.js';
 const C=globalThis.CustomBacktest,args=Object.fromEntries(process.argv.slice(2).reduce((a,x,i,all)=>i%2===0?[...a,[x.replace(/^--/,''),all[i+1]]]:a,[]));
 if(!args.settings||!args.name||!args.id||!args.start||!args.at)throw new Error('须指定 --settings --name --id --start --at');
 const read=async p=>JSON.parse(await readFile(p,'utf8')),save=async(p,x)=>writeFile(p,JSON.stringify(x,null,2)+'\n');
-async function replayPrevious(old,current,targets){
+async function replayPrevious(old,current,targets,carry){
   if(!old?.points.length)throw new Error('旧策略没有可重放的收盘记录。');
   const evidenceByHash=new Map(),firstSeen=new Map();
   for(const filename of await readdir('tracking/evidence')){
@@ -23,27 +23,42 @@ async function replayPrevious(old,current,targets){
       if(!seen||evidence.observedAt<seen)firstSeen.set(row.date,evidence.observedAt);
     }
   }
-  const start=old.points[0].date;
-  let replay={startDate:start,strategies:[{...current,startDate:start,registeredAt:old.registeredAt}]};
+  const start=carry?carry.lastDate:old.points[0].date;
+  // carry: continue from an earlier version's last close holdings instead of rebuying from cash.
+  let replay={startDate:start,strategies:[{...current,startDate:start,registeredAt:old.registeredAt,
+    ...(carry?{lastDate:carry.lastDate,amounts:{...carry.amounts},applied:carry.applied?{...carry.applied}:null,points:[]}:{})}]};
+  if(carry){
+    if(!(carry.lastDate<old.points[0].date))throw new Error('接续版本的最后收盘须早于旧版本首个记录。');
+    const target=targets.get(carry.pending?.signalDate),seen=firstSeen.get(carry.pending?.signalDate);
+    if(carry.pending&&carry.pending.signalDate>(carry.applied?.signalDate??'')){
+      if(!target||!seen)throw new Error('接续缺少信号 '+carry.pending.signalDate);
+      replay=queueTargets(replay,{[current.id]:target},seen);
+      // Bottom signals that fired before the carried close were already acted on by the earlier version.
+      const strategy=replay.strategies[0];
+      for(const key of ['vixReversalSignalDate','gfsiSignalDate'])if(target[key]&&target[key]<=carry.lastDate)strategy.applied={...strategy.applied,[key]:target[key]};
+    }
+  }
   for(const p of old.points){
     const market=evidenceByHash.get(p.sourceHash)?.marketRows;
     const close=market?.find(r=>r.date===p.date);
     if(!close)throw new Error('历史回放缺少原收盘证据 '+p.date);
+    if(carry)replay=advanceLedger(replay,market.filter(r=>r.date<p.date),{observedAt:close.closeAt,sourceHash:p.sourceHash});
     const prior=replay.strategies[0];
     if(p.signalDate&&p.signalDate!==prior.pending?.signalDate){
       const target=targets.get(p.signalDate),seen=firstSeen.get(p.signalDate);
-      const eligibleAt=old.registeredAt&&old.registeredAt>seen?old.registeredAt:seen;
+      // A replayed point was recorded by an earlier version, whose registration already bounded it.
+      const eligibleAt=!p.replayed&&old.registeredAt&&old.registeredAt>seen?old.registeredAt:seen;
       if(!target||!seen||p.signalDate>=p.date||!(Date.parse(eligibleAt)<Date.parse(close.closeAt)))throw new Error('历史回放缺少成交前的信号证据 '+p.signalDate);
       replay=queueTargets(replay,{[current.id]:target},eligibleAt);
     }
     replay=advanceLedger(replay,market.filter(r=>r.date<=p.date),{observedAt:p.observedAt,sourceHash:p.sourceHash});
     const point=replay.strategies[0].points.at(-1);
     if(point?.date!==p.date||point.signalDate!==p.signalDate)throw new Error('历史回放的信号或成交日期不一致 '+p.date);
-    point.replayed=true;
   }
+  for(const point of replay.strategies[0].points)point.replayed=true;
   const {points,lastDate,amounts,applied}=replay.strategies[0];
-  if(points.length!==old.points.length||lastDate!==old.lastDate)throw new Error('历史回放未覆盖全部旧记录。');
-  return {points,lastDate,amounts,applied,replay:{start,through:lastDate,days:points.length,sourceStrategyId:old.id}};
+  if(points.length<old.points.length||lastDate!==old.lastDate)throw new Error('历史回放未覆盖全部旧记录。');
+  return {points,lastDate,amounts,applied,replay:{start,through:lastDate,days:points.length,sourceStrategyId:old.id,...(carry?{carriedFrom:carry.id,carriedFromDate:carry.lastDate}:{})}};
 }
 const source=await readFile(args.settings),document=JSON.parse(source),panel=await read('public/custom-inputs.json');
 const exportPanel=args['export-panel']?await read(args['export-panel']):panel;
@@ -105,7 +120,9 @@ const extended=registeredBbInputs(panel,custom,extra,C.usesBb(custom)?(await rea
 const inputs=C.withRevisionZeroInputs(extended,custom,revisionZero);
 const resolved=C.validate({...custom,end:panel.meta.end},inputs),memory=C.RULES.map(()=>-1e9);
 const old=previous.strategies.find(s=>s.id===(config.customId||'custom-momentum'));
-const replayDates=new Set(args['replay-previous']==='true'?old?.points.map(p=>p.signalDate):[]);
+const carry=args['carry-from']?previous.strategies.find(s=>s.id===args['carry-from']):null;
+if(args['carry-from']&&!carry?.lastDate)throw new Error('未找到可接续的版本 '+args['carry-from']);
+const replayDates=new Set(args['replay-previous']==='true'?[...old?.points.map(p=>p.signalDate),carry?.pending?.signalDate].filter(Boolean):[]);
 const targets=new Map(),version=configDigest(custom);
 let latest;
 for(let t=0;t<panel.dates.length;t++){
@@ -117,7 +134,7 @@ for(let t=0;t<panel.dates.length;t++){
 }
 if(args['replay-previous']==='true'){
   const current=result.state.strategies.find(s=>s.id===args.id);
-  Object.assign(current,await replayPrevious(old,current,targets));
+  Object.assign(current,await replayPrevious(old,current,targets,carry));
   result.audit.replay=current.replay;
   result.config.notes=result.config.notes.filter(note=>!note.startsWith('自定义策略按本文件登记'));
   result.config.notes.push('自定义策略按本文件登记。历史回放按当前参数重算，后续每日跟踪接续该净值，旧版本归档。');

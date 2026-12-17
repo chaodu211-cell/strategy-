@@ -143,13 +143,13 @@
     "Exeter 升级后接续原跟踪起点、收盘净值与持仓。样本外曲线按当前参数回算，后续调仓按新策略已观测的目标执行。",
     "自定义策略按本文件登记。历史回放按当前参数重算，后续每日跟踪接续该净值，旧版本归档。"
   ],
-  "customId": "custom-exeter-15",
+  "customId": "custom-exeter-15c",
   "customRegistration": {
-    "strategyId": "custom-exeter-15",
-    "previousStrategyId": "custom-exeter-14",
+    "strategyId": "custom-exeter-15c",
+    "previousStrategyId": "custom-exeter-15",
     "name": "Exeter",
     "startDate": "2026-12-17",
-    "registeredAt": "2026-12-17T12:15:32Z",
+    "registeredAt": "2026-12-17T13:55:15Z",
     "configVersion": "fc5208bd7b7885bb6e6113f50894e01de5e8248006aa9e4ff819a837e8807955",
     "sourceSettingsFile": "自定义策略_设置 (15).json",
     "sourceSettingsSHA256": "0470e86309f8d8e6ec67ffa85e25250b58778cbc7d21d08501ea89f35b3e3981"
