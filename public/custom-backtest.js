@@ -134,10 +134,18 @@
     const confirmation=bb.ma200===null?'未就绪，按确认处理':bb.confirmed?'是':'否';
     return `BB ${value(bb.value)} · BB200 ${value(bb.ma200)} · BB10 ${value(bb.ma10)}。确认 ${confirmation}，回落 ${bb.falling?'是':'否'}。因BB未确认跳过高于线规则：${bb.aboveSkipped?'是':'否'}。因BB回落且纳指高于10日线解除封顶：${bb.capReleased?'是，保留原目标':'否'}。`;
   }
+  // A red-edge GFSI mark inside an open GFSI window restarts the window from that day (not after a warning exit).
+  function gfsiRestart(data,rule,t,last,i){
+    if(!Object.hasOwn(data.gfsiSignals?.restarts??{},data.dates[t])||t-last[i]>=rule.days)return false;
+    const reset=last.warningExit?.bottom?.[GFSI.id]?.reset;
+    return reset===undefined||last[i]>reset;
+  }
   function hasGfsiCoverage(series,end){
     return /^[0-9a-f]{40}$/.test(series?.sourceRevision||'')&&DATE.test(series.through||'')&&series.through>=end&&
       series.events&&typeof series.events==='object'&&!Array.isArray(series.events)&&
-      Object.entries(series.events).every(([day,flag])=>DATE.test(day)&&day<=series.through&&flag===true);
+      Object.entries(series.events).every(([day,flag])=>DATE.test(day)&&day<=series.through&&flag===true)&&
+      (series.restarts===undefined||(series.restarts&&typeof series.restarts==='object'&&!Array.isArray(series.restarts)&&
+      Object.entries(series.restarts).every(([day,flag])=>DATE.test(day)&&day<=series.through&&flag===true)));
   }
   function hasTriangleCoverage(series,end){
     return DATE.test(series?.through||'')&&series.through>=end&&series.events&&
@@ -255,7 +263,7 @@
     RULES.forEach((r,i)=>{
       const eventSeries=r===TRIANGLE?data.vixTermRelease:data.gfsiSignals;
       const triggered=isBottomRule(r.id)
-        ? cfg.rules[i].action!=='ignore'&&Object.hasOwn(eventSeries?.events??{},data.dates[t])
+        ? cfg.rules[i].action!=='ignore'&&(Object.hasOwn(eventSeries?.events??{},data.dates[t])||(r===GFSI&&gfsiRestart(data,cfg.rules[i],t,last,i)))
         : mask&(1<<i);
       if(triggered)last[i]=t;
     });

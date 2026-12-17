@@ -85,11 +85,14 @@ export function gfsiSignalSnapshot(revision, dailyCSV, signalsCSV) {
   }
   const dates = signals.filter(row => row.kind === '底部信号').map(row => row.date);
   if (dates.some(date => date > through)) throw new Error('GFSI 底部信号超出日度覆盖范围');
-  return {sourceRevision:revision, through, events:Object.fromEntries(dates.sort().map(date => [date,true]))};
+  // Red-edge marks (85% threshold extra bottoms): they restart an open GFSI window, they never open one.
+  const restarts = signals.filter(row => row.kind === '85% 门槛新增底部' && row.date <= through).map(row => row.date);
+  return {sourceRevision:revision, through, events:Object.fromEntries(dates.sort().map(date => [date,true])),
+    restarts:Object.fromEntries(restarts.sort().map(date => [date,true]))};
 }
 export async function loadGfsiSignals(fetchImpl, previous) {
   const revision = await headSHA(fetchImpl, GFSI_REPO);
-  if (revision === previous?.sourceRevision) return previous;
+  if (revision === previous?.sourceRevision && previous?.restarts) return previous;
   const [daily, signals] = await Promise.all(['daily.csv','signals.csv'].map(file =>
     fetchText(fetchImpl, rawURL(GFSI_REPO, revision, 'output/web/' + file))));
   return gfsiSignalSnapshot(revision, daily, signals);

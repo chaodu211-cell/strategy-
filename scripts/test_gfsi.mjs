@@ -12,7 +12,7 @@ const revision='a'.repeat(40);
 const snapshot=gfsiSignalSnapshot(revision,
   `date,pct3y,mkt\n${signal},50,12000\n${end},20,12500\n2024-01-12,,\n`,
   `date,kind,verdict\n2008-09-29,样本内底部信号,样本内\n${signal},底部信号,待验证\n${dates[3]},顶部预警,误报\n${dates[4]},被过滤的底部信号,近低点\n${end},85% 门槛新增底部,近低点\n`);
-assert.deepEqual(snapshot,{sourceRevision:revision,through:end,events:{[signal]:true}});
+assert.deepEqual(snapshot,{sourceRevision:revision,through:end,events:{[signal]:true},restarts:{[end]:true}});
 const published=JSON.parse(await readFile(new URL('../public/gfsi-signals.json',import.meta.url),'utf8'));
 assert(C.hasGfsiCoverage(published,'2026-10-22'));
 assert.ok(Object.keys(published.events).length > 0);
@@ -58,12 +58,23 @@ const higher={...both,rules:both.rules.map(rule=>rule.id==='gfsi'?{...rule,prior
 assert.equal(C.run({...panel,vixTermRelease:vix},higher).details.points[dates[3]].winningRule,'gfsi');
 assert.equal(C.validate({...base,rules:base.rules.filter(rule=>rule.id!=='gfsi')}).rules.at(-1).action,'ignore');
 assert.throws(()=>C.run({...panel,gfsiSignals:null},config('scale',1)),/GFSI.*覆盖/);
+// A red-edge mark inside an open window restarts it from the mark; outside the window it does nothing.
+const restartRun=(restart,extra={})=>C.run({...panel,gfsiSignals:{...snapshot,events:{[dates[1]]:true},restarts:{[restart]:true}}},
+  {...config('scale',1.1),start:dates[1],rules:config('scale',1.1).rules.map(rule=>rule.id==='gfsi'?{...rule,days:3,...extra}:rule)}).details.points;
+const restarted=restartRun(dates[3]);
+assert.equal(restarted[dates[6]].winningRule,'gfsi');
+assert.equal(restarted[dates[6]].gfsiSignalDate,dates[3]);
+assert.equal(restarted[dates[7]].winningRule,null);
+assert.equal(restartRun(dates[5])[dates[6]].winningRule,null);
+const exitedRestart=restartRun(dates[6],{days:6,exitOnWarning:true});
+assert.deepEqual(exitedRestart[dates[6]].warningExit.rules,['gfsi']);
+assert.equal(exitedRestart[dates[7]].winningRule,null);
 const extension={inputHash:'fixture',baseEnd:dates[4],signalThrough:end,
   rows:dates.slice(5).map(date=>({date,returns:[0,0,0,0],costs:[0,0,0,0],tradable:15}))};
 const historical={...panel,meta:{...panel.meta,end:dates[4]},
   ...Object.fromEntries(['dates','returns','costs','tradable','signals','readings'].map(key=>[key,panel[key].slice(0,5)])),
   yellowContext:{tdc:dates.slice(0,5).map(()=>null),qqqDrawdown52:dates.slice(0,5).map(()=>null)}};
-const extended=C.extendInputs(historical,extension,null,null,config('scale',1.1),{...snapshot,through:warning});
+const extended=C.extendInputs(historical,extension,null,null,config('scale',1.1),{...snapshot,through:warning,restarts:{}});
 assert.equal(extended.signalThrough,warning);
 assert.equal(C.run(extended,config('scale',1.1)).details.points[end].signalDate,warning);
 const market=dates.slice(1,5).map(date=>({date,closeAt:date+'T21:00:00Z',prices:{TQQQ:100,BIL:100},costs:{TQQQ:0,BIL:0},tradable:{TQQQ:true,BIL:true}}));
