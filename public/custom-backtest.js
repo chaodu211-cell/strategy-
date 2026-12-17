@@ -134,11 +134,10 @@
     const confirmation=bb.ma200===null?'未就绪，按确认处理':bb.confirmed?'是':'否';
     return `BB ${value(bb.value)} · BB200 ${value(bb.ma200)} · BB10 ${value(bb.ma10)}。确认 ${confirmation}，回落 ${bb.falling?'是':'否'}。因BB未确认跳过高于线规则：${bb.aboveSkipped?'是':'否'}。因BB回落且纳指高于10日线解除封顶：${bb.capReleased?'是，保留原目标':'否'}。`;
   }
-  // A red-edge GFSI mark inside an open GFSI window restarts the window from that day (not after a warning exit).
+  // A red-edge GFSI mark within the days of the last GFSI start restarts the window from that day, also when a
+  // warning exit closed it. Past those days it does nothing.
   function gfsiRestart(data,rule,t,last,i){
-    if(!Object.hasOwn(data.gfsiSignals?.restarts??{},data.dates[t])||t-last[i]>=rule.days)return false;
-    const reset=last.warningExit?.bottom?.[GFSI.id]?.reset;
-    return reset===undefined||last[i]>reset;
+    return Object.hasOwn(data.gfsiSignals?.restarts??{},data.dates[t])&&t-last[i]<rule.days;
   }
   function hasGfsiCoverage(series,end){
     return /^[0-9a-f]{40}$/.test(series?.sourceRevision||'')&&DATE.test(series.through||'')&&series.through>=end&&
