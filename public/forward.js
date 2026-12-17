@@ -32,7 +32,9 @@
     html+=`<line x1="${X(dates[index])}" x2="${X(dates[index])}" y1="32" y2="282" stroke="#89968f" stroke-dasharray="4 5"/><text x="70" y="310" fill="#76827d" font-size="12">${dates[0]}</text><text x="940" y="310" text-anchor="end" fill="#76827d" font-size="12">${dates.at(-1)}</text>`;
     svg.innerHTML=html;svg.setAttribute('aria-label',`从${dates[0]}开始的策略净值。当前查看${dates[index]}；方向键选择交易日。`);
     const strategy=strategies.find(s=>s.id===focus)||strategies[0],point=points(strategy).find(p=>p.date===dates[index]);
-    $('#forward-detail').innerHTML=point?`<div class="forward-detail-heading"><strong>${esc(title(strategy))} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)}</span></div><p><b>${esc(point.state)}</b> · ${Object.entries(point.weights||{}).filter(([,w])=>Math.abs(w)>1e-8).map(([s,w])=>`${esc(s==='BIL'&&w<0?'融资负债':s)} ${(Math.abs(w)*100).toFixed(2)}%`).join(' / ')}</p><p>${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${point.rebalanced?'收盘已调仓':'持仓估值 / 基准'}</p>${(()=>{const ps=points(strategy),i=ps.indexOf(point);return point.rebalanced&&i>0?`<p class="forward-trade-note">◇ 仓位变动：${esc(weightText(ps[i-1].weights))} → ${esc(weightText(point.weights))}</p>`:'';})()}<div class="forward-reasons">${(point.reasons||[]).map(r=>'<p>'+esc(r)+'</p>').join('')}</div>`:'<p>该策略在此日尚无记录。</p>';
+    const ps=points(strategy),pi=point?ps.indexOf(point):-1;
+    $('#forward-detail').innerHTML=point?`<div class="forward-detail-heading"><strong>${esc(title(strategy))} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)}</span></div>`+
+      PositionExplain.render(point,pi>0?ps[pi-1]:null,{isCustom:strategy.id.startsWith('custom-'),config:strategy.configSnapshot}):'<p>该策略在此日尚无记录。</p>';
     $('#forward-date').textContent=dates[index];
     const trades=points(strategy).map((p,i,ps)=>i>0&&p.rebalanced?{p,prev:ps[i-1]}:null).filter(Boolean);
     const host=$('#forward-trades');
