@@ -171,6 +171,10 @@ try{
   else live={data,monitor:{checkedAt,pollSeconds:60,status:status.status,sources:remote.sources,warnings,blocked:remote.errors.length?data.strategies.map(s=>({id:s.id,reason:status.message})):[],updates:calculated?.updates||[],portfolioDate:data.meta.signalDate}};
   live.data.models=latestModels(live.data,remote);
   live.data.meta.currentModelDates={fit:live.data.models.fit.signalDate,credit:live.data.models.credit.observationDate};
+  // calculateLive only sets this when it consumes a new row; otherwise the research snapshot's date would show.
+  const usedCredit=remote.rows?.find(r=>r.date===live.data.meta.signalDate)?.credit?.observationDate
+    ??(prior?.data?.meta?.signalDate===live.data.meta.signalDate?prior.data.meta.cccObservationDate:null);
+  if(usedCredit&&usedCredit>(live.data.meta.cccObservationDate??''))live.data.meta.cccObservationDate=usedCredit;
   await save('tracking/evidence/'+checkedAt.replace(/[:.]/g,'-')+'.json',evidence);
 }catch(error){
   status={...status,status:'error',message:'本次更新未完成，保留已记录净值与目标。',warnings:[error.message]};
