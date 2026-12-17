@@ -17,6 +17,56 @@
   const group=(title,html)=>html?`<p class="px-group">${esc(title)}</p>${html}`:'';
   const chain=nodes=>`<div class="px-chain">${nodes.map((n,i)=>`${i?'<span class="px-arrow">→</span>':''}<span class="px-node${i===nodes.length-1&&nodes.length>1?' final':''}"><small>${esc(n.label)}</small><b>${esc(n.value)}</b></span>`).join('')}</div>`;
 
+
+
+  // 收盘调仓前（当日价格变动后）的估算权重：组合为单一 ETF + BIL 时，用当日净值变化反推该 ETF 涨跌幅。
+  function preTrade(point,previous){
+    if(!previous)return null;
+    const eq=Object.entries(previous.weights||{}).filter(([k,w])=>k!=='BIL'&&Math.abs(w)>1e-9);
+    if(eq.length!==1||!(previous.nav>0))return null;
+    const [symbol,w]=eq[0],g=point.nav/previous.nav,ret=(g-1)/w,after=w*(1+ret)/g;
+    return {symbol,ret,weights:{[symbol]:after,BIL:1-after},gap:(point.weights?.[symbol]??0)-after};
+  }
+  // 一个点位所执行目标的要点，用于比较两次调仓。
+  function describe(point,isCustom){
+    const r=point.reasons||[],all=r.join(' ');
+    const cap=/本层前目标 ([\d.]+)× → 最终目标 ([\d.]+)×/.exec(all),vol=/10日年化实现波动率 ([\d.]+)%/.exec(all)?.[1];
+    if(isCustom){
+      const capOn=cap&&/已限制最终多头/.test(all);
+      const head=r.find(t=>/^(GFSI|vix反转|蓝点|实心红点|空心红点|黄点|CCC|信用压力|利差高于|当前无已启用)/.test(t)&&!/^(黄点已于|黄点锁定中|CCC压力位蓝点限制)/.test(t));
+      const asset=/动量选品结果 (\w+)/.exec(all)?.[1]||null;
+      return {rule:String(point.state||'').split(' · ').filter(x=>x!=='CCC压力位蓝点限制').join(' · ')||'常态',head:head?.split(/[：:]/)[0]||null,
+        capped:!!capOn,capAfter:capOn?Number(cap[2]):null,vol:vol?Number(vol):null,asset,target:capOn?Number(cap[2]):null};
+    }
+    const m=/^常态底层 (\w+)；(?:(.+?)，)?最终敞口 ([\d.]+) 倍/.exec(r[0]||'');
+    const conds=(m?.[2]||'').split('、').filter(Boolean).map(c=>({label:c,mult:/命中乘 ([\d.]+)/.exec(r.find(t=>t.startsWith(c+'：'))||'')?.[1]??null}));
+    return {asset:m?.[1]||null,conds,target:m?Number(m[3]):null};
+  }
+  function changeReason(point,ref,{isCustom,band,previous}){
+    const a=describe(ref.point,isCustom),b=describe(point,isCustom),why=[],pre=preTrade(point,previous);
+    const exA=exposure(pre?pre.weights:ref.point.weights).value,exB=exposure(point.weights).value;
+    const gapText=pre?`调仓前 ${pre.symbol} 权重约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%（当日 ${pre.symbol} 约 ${pre.ret>=0?'+':''}${(pre.ret*100).toFixed(1)}%），与目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}% 相差 ${Math.abs(pre.gap*100).toFixed(1)} 个百分点`:'';
+    if(a.asset&&b.asset&&a.asset!==b.asset)why.push(`常态底层由 ${a.asset} 换成 ${b.asset}（动量选品）`);
+    if(isCustom){
+      if(a.rule!==b.rule){
+        const headText=(point.reasons||[]).find(t=>b.head&&t.startsWith(b.head))||'';
+        const sig=/信号日 (\d{4}-\d{2}-\d{2})/.exec(headText)?.[1],pri=/优先级 (\d+)/.exec(headText)?.[1];
+        why.push(`主导规则由「${a.rule}」变为「${b.rule}」${sig||pri?`（${[sig?`${b.head} 信号日 ${sig}`:'',pri?`优先级 ${pri}`:''].filter(Boolean).join('，')}）`:''}`);
+      }
+      else if(a.capped&&b.capped&&Math.abs(a.capAfter-b.capAfter)>1e-6)
+        why.push(`仍是 ${b.head||b.rule}，但 CCC 极端压力封顶从 ${num(a.capAfter)}× ${b.capAfter>a.capAfter?'升':'降'}到 ${num(b.capAfter)}×：QQQ 10日波动率由 ${num(a.vol)}% ${b.vol<a.vol?'降':'升'}到 ${num(b.vol)}%（上限 = 50% ÷ 波动率）`);
+      else if(a.capped!==b.capped)why.push(b.capped?'CCC 极端压力出现，波动率上限开始生效':'CCC 极端压力解除，波动率上限撤销');
+    }else if(a.target!==null&&b.target!==null){
+      const la=new Map(a.conds.map(c=>[c.label,c])),lb=new Map(b.conds.map(c=>[c.label,c]));
+      const added=b.conds.filter(c=>!la.has(c.label)),removed=a.conds.filter(c=>!lb.has(c.label));
+      if(added.length)why.push(`新出现：${added.map(c=>c.label+(c.mult!==null?`（乘 ${c.mult}）`:'')).join('、')}`);
+      if(removed.length)why.push(`解除：${removed.map(c=>c.label).join('、')}`);
+      if(Number.isFinite(a.target)&&Number.isFinite(b.target)&&a.target!==b.target)why.push(`目标敞口 ${num(a.target)}× → ${num(b.target)}×`);
+    }
+    const bandText=`${num(band*100)} 个百分点`;
+    if(!why.length)return `规则和目标与上次调仓后的目标（${ref.point.date}）相同，是价格波动引起的再平衡：${gapText||'资金权重偏离目标'}，超过再平衡带 ${bandText}，按原目标调回，敞口约 ${num(exA)}× → ${num(exB)}×。`;
+    return `与上次调仓后的目标（${ref.point.date}，信号日 ${ref.point.signalDate}）相比：${why.join('；')}。${gapText?gapText+'，':'资金权重偏离'}超过再平衡带 ${bandText}，收盘调仓，敞口约 ${num(exA)}× → ${num(exB)}×。`;
+  }
   // 自定义策略（Exeter）：识别获胜规则、压力封顶及其他规则的当前状态。
   function custom(point,config){
     const reasons=point.reasons||[],find=pre=>reasons.find(t=>t.startsWith(pre));
@@ -71,19 +121,28 @@
     return {summary,used,skipped:'',context:[],nodes:[]};
   }
   function render(point,previous,options={}){
-    const {config,isCustom}=options;
+    const {config,isCustom,lastTrade,band=0.05}=options;
     const x=exposure(point.weights);
     const parts=isCustom?custom(point,config):original(point);
     const reason=isCustom?(parts.nodes.length>1?parts.nodes.slice(1).map(n=>`${n.label} ${n.value}`).join(' → '):'没有预警生效，按常态持有'):tidy(parts.summary||point.state).replace(/。+$/,'');
-    const traded=point.rebalanced&&previous?`收盘调仓：${weightText(previous.weights)} → ${weightText(point.weights)}`:point.rebalanced?'收盘调仓':'当日未调仓，按已有持仓估值';
+    const pre=preTrade(point,previous);
+    const traded=point.rebalanced&&previous?`收盘调仓：${weightText(pre?pre.weights:previous.weights)}${pre?'（调仓前，估算）':''} → ${weightText(point.weights)}`:point.rebalanced?'收盘调仓':'当日未调仓，按已有持仓估值';
     const target=isCustom?(parts.nodes.length?Number(String(parts.nodes.at(-1).value).replace('×','')):null):Number(/最终敞口 ([\d.]+) 倍/.exec(parts.summary||'')?.[1]);
     const drift=Number.isFinite(target)&&Math.abs(target-x.value)>0.02&&!point.rebalanced?`目标 ${num(target)}×；收盘后价格变动使实际敞口偏离到约 ${num(x.value)}×，资金权重偏离未超过再平衡带，未调仓。`:'';
     let html=`<div class="px-summary"><p>持有 <b>${esc(weightText(point.weights))}</b>，约 <b>${num(x.value)}× ${x.underlying}</b>底层敞口。</p>${drift?`<p class="px-meta">${esc(drift)}</p>`:''}<p>仓位来由：${esc(reason)}。</p><p class="px-meta">${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${esc(traded)}</p></div>`;
+    if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p></div>`;
+    else if(point.rebalanced)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>样本外区间的首次调仓：按信号日 ${esc(point.signalDate)} 的目标建立仓位。</p></div>`;
     if(parts.nodes.length>1)html+=chain(parts.nodes);
     html+=group('决定仓位的规则',parts.used)+group('同时生效但未采用',parts.skipped);
     if(parts.context.length)html+=group('背景状态（不改变本次仓位）',card('其他规则的当前状态',parts.context.join(' '),'','muted'));
     if((point.reasons||[]).length)html+=`<details class="px-raw"><summary>查看原始依据（${point.reasons.length} 条）</summary>${point.reasons.map(t=>`<p>${esc(t)}</p>`).join('')}</details>`;
     return html;
   }
-  root.PositionExplain=Object.freeze({render,exposure,weightText});
+  function shortReason(point,ref,opts){
+    const full=changeReason(point,ref,opts),pre=preTrade(point,opts.previous),band=num(opts.band*100);
+    if(full.startsWith('规则和目标与上次调仓后的目标'))return pre?`价格波动再平衡：当日 ${pre.symbol} 约 ${pre.ret>=0?'+':''}${(pre.ret*100).toFixed(1)}%，权重漂移到约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，偏离目标 ${Math.abs(pre.gap*100).toFixed(1)} 个百分点（再平衡带 ${band}）`:`价格波动再平衡（偏离超过 ${band} 个百分点）`;
+    return full.replace(/^与上次调仓后的目标（[^）]*）相比：/,'').replace(/。(调仓前|资金权重偏离)[^]*$/,'');
+  }
+  const comparable=(point,isCustom)=>isCustom?!!point.state:describe(point,false).target!==null;
+  root.PositionExplain=Object.freeze({render,exposure,weightText,changeReason,shortReason,comparable,preTrade});
 })(typeof window!=='undefined'?window:globalThis);

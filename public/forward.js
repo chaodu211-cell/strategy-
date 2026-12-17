@@ -6,6 +6,13 @@
   const selected=new Set(),known=new Set();let data=null,index=0,focus=null;
   const svg=$('#forward-chart');
   const weightText=w=>Object.entries(w||{}).filter(([,v])=>Math.abs(v)>1e-8).map(([k,v])=>`${k==='BIL'&&v<0?'融资负债':k} ${(Math.abs(v)*100).toFixed(1)}%`).join(' / ')||'—';
+  // 上次调仓（或基准日）起第一个可比较的目标，作为调仓原因的比较对象。
+  function refBefore(ps,i,isCustom){
+    if(i<=0)return null;
+    let j=i-1;while(j>0&&!ps[j].rebalanced)j--;
+    for(let k=j;k<i;k++)if(PositionExplain.comparable(ps[k],isCustom))return {point:ps[k]};
+    return j>=0?{point:ps[j]}:null;
+  }
   function points(s){return data.validation?.strategies[s.id]??(s.points.length?s.points:[s.latest]);}
   function draw(){
     if(!data)return;
@@ -34,11 +41,12 @@
     const strategy=strategies.find(s=>s.id===focus)||strategies[0],point=points(strategy).find(p=>p.date===dates[index]);
     const ps=points(strategy),pi=point?ps.indexOf(point):-1;
     $('#forward-detail').innerHTML=point?`<div class="forward-detail-heading"><strong>${esc(title(strategy))} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)}</span></div>`+
-      PositionExplain.render(point,pi>0?ps[pi-1]:null,{isCustom:strategy.id.startsWith('custom-'),config:strategy.configSnapshot}):'<p>该策略在此日尚无记录。</p>';
+      PositionExplain.render(point,pi>0?ps[pi-1]:null,{isCustom:strategy.id.startsWith('custom-'),config:strategy.configSnapshot,band:strategy.configSnapshot?.band??0.05,lastTrade:refBefore(ps,pi,strategy.id.startsWith('custom-'))}):'<p>该策略在此日尚无记录。</p>';
     $('#forward-date').textContent=dates[index];
-    const trades=points(strategy).map((p,i,ps)=>i>0&&p.rebalanced?{p,prev:ps[i-1]}:null).filter(Boolean);
+    const opts={isCustom:strategy.id.startsWith('custom-'),band:strategy.configSnapshot?.band??0.05};
+    const trades=points(strategy).map((p,i,ps)=>{if(i===0||!p.rebalanced)return null;const pre=PositionExplain.preTrade(p,ps[i-1]);const row={p,prev:pre?{weights:pre.weights}:ps[i-1],why:PositionExplain.shortReason(p,refBefore(ps,i,opts.isCustom),{...opts,previous:ps[i-1]})};return row;}).filter(Boolean);
     const host=$('#forward-trades');
-    if(host)host.innerHTML=`<p class="forward-meta"><b>${esc(title(strategy))}</b> 自 ${esc(points(strategy)[0]?.date??'')} 起 ${trades.length} 次仓位变动（图中 ◇ 标记）。</p>`+(trades.length?`<div class="table-scroll"><table><thead><tr><th>成交日</th><th>信号日</th><th>调仓前</th><th>调仓后</th><th>依据</th></tr></thead><tbody>${trades.reverse().map(({p,prev})=>`<tr><td>${esc(p.date)}</td><td>${esc(p.signalDate||'—')}</td><td>${esc(weightText(prev.weights))}</td><td><strong>${esc(weightText(p.weights))}</strong></td><td>${esc(p.state||'')}</td></tr>`).join('')}</tbody></table></div>`:'');
+    if(host)host.innerHTML=`<p class="forward-meta"><b>${esc(title(strategy))}</b> 自 ${esc(points(strategy)[0]?.date??'')} 起 ${trades.length} 次仓位变动（图中 ◇ 标记）。</p>`+(trades.length?`<div class="table-scroll"><table><thead><tr><th>成交日</th><th>信号日</th><th>调仓前（估算）</th><th>调仓后</th><th>变动原因</th></tr></thead><tbody>${trades.reverse().map(({p,prev,why})=>`<tr><td>${esc(p.date)}</td><td>${esc(p.signalDate||'—')}</td><td>${esc(weightText(prev.weights))}</td><td><strong>${esc(weightText(p.weights))}</strong></td><td>${esc(why||p.state||'')}</td></tr>`).join('')}</tbody></table></div>`:'');
   }
   function registrationPanel(){
     const current=data.strategies.find(s=>s.configSnapshot&&s.id.startsWith('custom-')),archives=data.archivedStrategies||[],host=$('#forward-registration');
