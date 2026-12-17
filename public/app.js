@@ -48,12 +48,12 @@ function heldCompare(current){
   const target={};current.holdings.forEach(h=>target[h.symbol]=(target[h.symbol]||0)+h.weight);
   const tgtText=Object.keys(target).length?Object.entries(target).map(([k,v])=>`${k} ${weight(v)}`).join(' + ')+` · BIL ${weight(Math.max(0,1-Object.values(target).reduce((a,b)=>a+b,0)))}`:'BIL 100%';
   const row=(label,text,exp,meta,cls='')=>`<div class="held-row ${cls}"><span>${label}</span><strong>${escapeHTML(text)}</strong><b>${exp}</b><small>${escapeHTML(meta)}</small></div>`;
-  let html=row('理论持仓',tgtText,`${fmt(current.exposure,2)}×`,`信号日 ${current.signalDate||DATA.meta.signalDate} 的目标，次日收盘执行`);
+  let html=row('理论持仓',tgtText,`${fmt(current.exposure,2)}×`,(()=>{const sd=current.signalDate||DATA.meta.signalDate,d=new Date(sd+'T12:00:00Z');do d.setUTCDate(d.getUTCDate()+1);while([0,6].includes(d.getUTCDay()));return `信号日 ${sd}，${d.getUTCMonth()+1}月${d.getUTCDate()}日收盘的理论持仓`;})());
   if(!entry){host.innerHTML=html+`<p class="held-note">样本外账本暂无该策略的实际持仓记录。</p>`;return;}
   const w=entry.point.weights||{},eq=Object.entries(w).filter(([k])=>k!=='BIL');
   const ex=eq.reduce((a,[k,v])=>a+v*(lev[k.replace(/^SYN_/,'')]??1),0);
   const heldText=eq.length?eq.map(([k,v])=>`${k} ${weight(v)}`).join(' + ')+` · BIL ${weight(w.BIL??0)}`:'BIL 100%';
-  html+=row('实际持仓',heldText,`${fmt(ex,2)}×`,`样本外账本 ${entry.point.date} 收盘（含价格漂移）`,'held');
+  html+=row('实际持仓',heldText,`${fmt(ex,2)}×`,`${entry.point.date} 收盘（含价格漂移）`,'held');
   const keys=new Set([...Object.keys(target),...eq.map(([k])=>k)]);
   const switched=[...keys].some(k=>!(k in target)||!(k in w));
   const gap=Math.max(0,...[...keys].map(k=>Math.abs((target[k]||0)-(w[k]||0))));
