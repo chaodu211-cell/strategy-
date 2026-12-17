@@ -41,7 +41,7 @@
     const strategy=strategies.find(s=>s.id===focus)||strategies[0],point=points(strategy).find(p=>p.date===dates[index]);
     const ps=points(strategy),pi=point?ps.indexOf(point):-1;
     $('#forward-detail').innerHTML=point?`<div class="forward-detail-heading"><strong>${esc(title(strategy))} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)}</span></div>`+
-      PositionExplain.render(point,pi>0?ps[pi-1]:null,{isCustom:strategy.id.startsWith('custom-'),config:strategy.configSnapshot,band:strategy.configSnapshot?.band??0.05,lastTrade:refBefore(ps,pi,strategy.id.startsWith('custom-'))}):'<p>该策略在此日尚无记录。</p>';
+      PositionExplain.render(point,pi>0?ps[pi-1]:null,{isCustom:strategy.id.startsWith('custom-'),config:strategy.configSnapshot,band:strategy.configSnapshot?.band??0.05,lastTrade:refBefore(ps,pi,strategy.id.startsWith('custom-')),lastTradePoint:(()=>{for(let j=pi-1;j>0;j--)if(ps[j].rebalanced)return ps[j];return null;})()}):'<p>该策略在此日尚无记录。</p>';
     $('#forward-date').textContent=dates[index];
     const opts={isCustom:strategy.id.startsWith('custom-'),band:strategy.configSnapshot?.band??0.05};
     const trades=points(strategy).map((p,i,ps)=>{if(i===0||!p.rebalanced)return null;const pre=PositionExplain.preTrade(p,ps[i-1]);const row={p,prev:pre?{weights:pre.weights}:ps[i-1],why:PositionExplain.shortReason(p,refBefore(ps,i,opts.isCustom),{...opts,previous:ps[i-1]})};return row;}).filter(Boolean);

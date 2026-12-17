@@ -15,7 +15,7 @@
   const weightText=w=>Object.entries(w||{}).filter(([,v])=>Math.abs(v)>1e-8).map(([k,v])=>`${k==='BIL'&&v<0?'融资负债':k} ${(Math.abs(v)*100).toFixed(1)}%`).join(' + ')||'BIL 100%';
   const card=(title,body,tag='',cls='')=>`<div class="px-rule ${cls}"><h5>${esc(title)}${tag?`<span class="${['基准','常态'].includes(tag)?'neutral':''}">${esc(tag)}</span>`:''}</h5>${body?`<p>${esc(body)}</p>`:''}</div>`;
   const group=(title,html)=>html?`<p class="px-group">${esc(title)}</p>${html}`:'';
-  const chain=nodes=>`<div class="px-chain">${nodes.map((n,i)=>`${i?'<span class="px-arrow">→</span>':''}<span class="px-node${i===nodes.length-1&&nodes.length>1?' final':''}"><small>${esc(n.label)}</small><b>${esc(n.value)}</b></span>`).join('')}</div>`;
+  const chain=nodes=>`<div class="px-chain">${nodes.map((n,i)=>`${i?'<span class="px-arrow">→</span>':''}<span class="px-node${n.held?' held':i===nodes.length-1&&nodes.length>1?' final':''}"><small>${esc(n.label)}</small><b>${esc(n.value)}</b></span>`).join('')}</div>`;
 
 
 
@@ -128,11 +128,19 @@
     const pre=preTrade(point,previous);
     const traded=point.rebalanced&&previous?`收盘调仓：${weightText(pre?pre.weights:previous.weights)}${pre?'（调仓前，估算）':''} → ${weightText(point.weights)}`:point.rebalanced?'收盘调仓':'当日未调仓，按已有持仓估值';
     const target=isCustom?(parts.nodes.length?Number(String(parts.nodes.at(-1).value).replace('×','')):null):Number(/最终敞口 ([\d.]+) 倍/.exec(parts.summary||'')?.[1]);
-    const drift=Number.isFinite(target)&&Math.abs(target-x.value)>0.02&&!point.rebalanced?`目标 ${num(target)}×；收盘后价格变动使实际敞口偏离到约 ${num(x.value)}×，资金权重偏离未超过再平衡带，未调仓。`:'';
-    let html=`<div class="px-summary"><p>持有 <b>${esc(weightText(point.weights))}</b>，约 <b>${num(x.value)}× ${x.underlying}</b>底层敞口。</p>${drift?`<p class="px-meta">${esc(drift)}</p>`:''}<p>仓位来由：${esc(reason)}。</p><p class="px-meta">${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${esc(traded)}</p></div>`;
+    // 目标（信号决定）与实际持仓（上次调仓后随价格漂移）分开写，避免两个敞口看似矛盾。
+    const eq=Object.entries(point.weights||{}).filter(([k,w])=>k!=='BIL'&&w>1e-9);
+    const lev=eq.length===1?LEVERAGE[eq[0][0].replace(/^SYN_/,'')]:null;
+    const drifting=Number.isFinite(target)&&Math.abs(target-x.value)>0.02&&!point.rebalanced;
+    const tw=drifting&&lev?target/lev:null,hw=drifting&&lev?eq[0][1]:null;
+    const lastTradePoint=options.lastTradePoint;
+    const drift=drifting?(lev?`目标 ${eq[0][0]} ${(tw*100).toFixed(1)}%（${num(target)}×），实际 ${(hw*100).toFixed(1)}%（${num(x.value)}×），相差 ${Math.abs((tw-hw)*100).toFixed(1)} 个百分点，未超过 ${num(band*100)} 个百分点的再平衡带，所以没有调仓。`
+      :`目标 ${num(target)}×，实际 ${num(x.value)}×，资金权重偏离未超过 ${num(band*100)} 个百分点的再平衡带，所以没有调仓。`)
+      +(lastTradePoint?`实际持仓来自 ${lastTradePoint.date} 的调仓（${weightText(lastTradePoint.weights)}），之后随价格漂移。`:''):'';
+    let html=`<div class="px-summary"><p>${drifting?'目标':'持有'} ${drifting?`<b>${num(target)}× ${x.underlying}</b>底层敞口，实际持有 <b>${esc(weightText(point.weights))}</b>（约 ${num(x.value)}×）。`:`<b>${esc(weightText(point.weights))}</b>，约 <b>${num(x.value)}× ${x.underlying}</b>底层敞口。`}</p>${drift?`<p class="px-meta">${esc(drift)}</p>`:''}<p>仓位来由：${esc(reason)}。</p><p class="px-meta">${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${esc(traded)}</p></div>`;
     if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p></div>`;
     else if(point.rebalanced)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>样本外区间的首次调仓：按信号日 ${esc(point.signalDate)} 的目标建立仓位。</p></div>`;
-    if(parts.nodes.length>1)html+=chain(parts.nodes);
+    if(parts.nodes.length>1)html+=chain(drifting?[...parts.nodes.slice(0,-1),{...parts.nodes.at(-1),label:'目标 · '+parts.nodes.at(-1).label},{label:'实际持仓',value:num(x.value)+'×',held:true}]:parts.nodes);
     html+=group('决定仓位的规则',parts.used)+group('同时生效但未采用',parts.skipped);
     if(parts.context.length)html+=group('背景状态（不改变本次仓位）',card('其他规则的当前状态',parts.context.join(' '),'','muted'));
     if((point.reasons||[]).length)html+=`<details class="px-raw"><summary>查看原始依据（${point.reasons.length} 条）</summary>${point.reasons.map(t=>`<p>${esc(t)}</p>`).join('')}</details>`;
