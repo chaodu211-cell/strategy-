@@ -134,10 +134,9 @@
     const confirmation=bb.ma200===null?'未就绪，按确认处理':bb.confirmed?'是':'否';
     return `BB ${value(bb.value)} · BB200 ${value(bb.ma200)} · BB10 ${value(bb.ma10)}。确认 ${confirmation}，回落 ${bb.falling?'是':'否'}。因BB未确认跳过高于线规则：${bb.aboveSkipped?'是':'否'}。因BB回落且纳指高于10日线解除封顶：${bb.capReleased?'是，保留原目标':'否'}。`;
   }
-  // A red-edge GFSI mark within the days of the last GFSI start restarts the window from that day, also when a
-  // warning exit closed it. Past those days it does nothing.
-  function gfsiRestart(data,rule,t,last,i){
-    return Object.hasOwn(data.gfsiSignals?.restarts??{},data.dates[t])&&t-last[i]<rule.days;
+  // A red-edge GFSI mark (re)starts the GFSI window from that day: open, expired, or closed by a warning exit.
+  function gfsiRestart(data,t){
+    return Object.hasOwn(data.gfsiSignals?.restarts??{},data.dates[t]);
   }
   function hasGfsiCoverage(series,end){
     return /^[0-9a-f]{40}$/.test(series?.sourceRevision||'')&&DATE.test(series.through||'')&&series.through>=end&&
@@ -262,7 +261,7 @@
     RULES.forEach((r,i)=>{
       const eventSeries=r===TRIANGLE?data.vixTermRelease:data.gfsiSignals;
       const triggered=isBottomRule(r.id)
-        ? cfg.rules[i].action!=='ignore'&&(Object.hasOwn(eventSeries?.events??{},data.dates[t])||(r===GFSI&&gfsiRestart(data,cfg.rules[i],t,last,i)))
+        ? cfg.rules[i].action!=='ignore'&&(Object.hasOwn(eventSeries?.events??{},data.dates[t])||(r===GFSI&&gfsiRestart(data,t)))
         : mask&(1<<i);
       if(triggered)last[i]=t;
     });

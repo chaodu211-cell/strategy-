@@ -58,14 +58,17 @@ const higher={...both,rules:both.rules.map(rule=>rule.id==='gfsi'?{...rule,prior
 assert.equal(C.run({...panel,vixTermRelease:vix},higher).details.points[dates[3]].winningRule,'gfsi');
 assert.equal(C.validate({...base,rules:base.rules.filter(rule=>rule.id!=='gfsi')}).rules.at(-1).action,'ignore');
 assert.throws(()=>C.run({...panel,gfsiSignals:null},config('scale',1)),/GFSI.*覆盖/);
-// A red-edge mark within the window's days restarts it from the mark, even after a warning exit; past them it does nothing.
+// A red-edge mark restarts the window from the mark: open, expired, or closed by a warning exit.
 const restartRun=(restart,extra={})=>C.run({...panel,gfsiSignals:{...snapshot,events:{[dates[1]]:true},restarts:{[restart]:true}}},
   {...config('scale',1.1),start:dates[1],rules:config('scale',1.1).rules.map(rule=>rule.id==='gfsi'?{...rule,days:3,...extra}:rule)}).details.points;
 const restarted=restartRun(dates[3]);
 assert.equal(restarted[dates[6]].winningRule,'gfsi');
 assert.equal(restarted[dates[6]].gfsiSignalDate,dates[3]);
 assert.equal(restarted[dates[7]].winningRule,null);
-assert.equal(restartRun(dates[5])[dates[6]].winningRule,null);
+const expired=restartRun(dates[5]);
+assert.equal(expired[dates[5]].winningRule,null);
+assert.equal(expired[dates[6]].winningRule,'gfsi');
+assert.equal(expired[dates[6]].gfsiSignalDate,dates[5]);
 const exitedRestart=restartRun(dates[6],{days:6,exitOnWarning:true});
 assert.deepEqual(exitedRestart[dates[6]].warningExit.rules,['gfsi']);
 assert.equal(exitedRestart[dates[7]].winningRule,'gfsi');
