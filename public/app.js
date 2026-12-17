@@ -39,6 +39,31 @@ document.addEventListener('registered-strategy',event=>{
   if(DATA){renderAllocation();renderUpstream();}
 });
 
+let LEDGER={};
+document.addEventListener('forward-ledger',e=>{LEDGER=e.detail||{};if(typeof DATA!=='undefined'&&DATA&&selectedAllocation())renderAllocation();});
+function heldCompare(current){
+  const host=$('#held-compare');if(!host)return;
+  const entry=LEDGER[current.id];
+  const lev={QQQ:1,SOXX:1,QLD:2,USD:2,TQQQ:3,SOXL:3,PSQ:-1,SQQQ:-3};
+  const target={};current.holdings.forEach(h=>target[h.symbol]=(target[h.symbol]||0)+h.weight);
+  const tgtText=Object.keys(target).length?Object.entries(target).map(([k,v])=>`${k} ${weight(v)}`).join(' + ')+` · BIL ${weight(Math.max(0,1-Object.values(target).reduce((a,b)=>a+b,0)))}`:'BIL 100%';
+  const row=(label,text,exp,meta,cls='')=>`<div class="held-row ${cls}"><span>${label}</span><strong>${escapeHTML(text)}</strong><b>${exp}</b><small>${escapeHTML(meta)}</small></div>`;
+  let html=row('理论持仓',tgtText,`${fmt(current.exposure,2)}×`,`信号日 ${current.signalDate||DATA.meta.signalDate} 的目标，次日收盘执行`);
+  if(!entry){host.innerHTML=html+`<p class="held-note">样本外账本暂无该策略的实际持仓记录。</p>`;return;}
+  const w=entry.point.weights||{},eq=Object.entries(w).filter(([k])=>k!=='BIL');
+  const ex=eq.reduce((a,[k,v])=>a+v*(lev[k.replace(/^SYN_/,'')]??1),0);
+  const heldText=eq.length?eq.map(([k,v])=>`${k} ${weight(v)}`).join(' + ')+` · BIL ${weight(w.BIL??0)}`:'BIL 100%';
+  html+=row('实际持仓',heldText,`${fmt(ex,2)}×`,`样本外账本 ${entry.point.date} 收盘（含价格漂移）`,'held');
+  const keys=new Set([...Object.keys(target),...eq.map(([k])=>k)]);
+  const switched=[...keys].some(k=>!(k in target)||!(k in w));
+  const gap=Math.max(0,...[...keys].map(k=>Math.abs((target[k]||0)-(w[k]||0))));
+  const pp=x=>fmt(x*100,1);
+  const note=switched?'标的与目标不同，下一收盘将调仓到理论持仓。'
+    :gap<0.0005?'实际持仓与理论持仓一致。'
+    :gap>entry.band?`最大偏离 ${pp(gap)} 个百分点，超过 ${pp(entry.band)} 个百分点再平衡带，下一收盘调仓到理论持仓。`
+    :`最大偏离 ${pp(gap)} 个百分点，未超过 ${pp(entry.band)} 个百分点再平衡带，维持实际持仓，不调仓。`;
+  host.innerHTML=html+`<p class="held-note">${note}</p>`;
+}
 function registeredAllocation(){
   const pending=registeredStrategy?.pending;
   if(!pending)return null;
@@ -209,6 +234,7 @@ function renderAllocationDetails(current) {
   $('#allocation-legend').innerHTML = current.holdings.map(h=>`<div class="allocation-item"><div class="allocation-item-top"><span><i></i>${h.symbol}</span><strong>${weight(h.weight)}</strong></div><p>${Math.abs(h.leverage)}倍${h.underlying==='SOXX'?'半导体':'纳指'}${h.leverage<0?'反向':''}工具 · 资金权重</p></div>`).join('')+`<div class="allocation-item cash"><div class="allocation-item-top"><span><i></i>${current.cash<0?'融资负债':'BIL'}</span><strong>${weight(Math.abs(current.cash))}</strong></div><p>${current.cash<0?'占净资产比例':'现金类工具 · 资金权重'}</p></div>`;
   $('#exposure-formula').textContent = current.configSnapshot?current.formula:
     current.holdings.length?`${holdingText(current)} × ${current.holdings[0].leverage} ≈ ${fmt(current.exposure,2)}倍`:'权益工具 0% → 底层敞口 0倍';
+  heldCompare(current);
   renderReasons(current);
 }
 

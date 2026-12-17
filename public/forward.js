@@ -67,6 +67,7 @@
     data=payload;const status=data.status||{},okay=status.status==='ok';
     const current=data.strategies.find(s=>s.configSnapshot&&s.id.startsWith('custom-'));
     document.dispatchEvent(new CustomEvent('registered-strategy',{detail:current}));
+    document.dispatchEvent(new CustomEvent('forward-ledger',{detail:Object.fromEntries(data.strategies.filter(s=>s.points?.length&&!s.archivedAt).map(s=>[s.id,{point:s.points.at(-1),band:s.configSnapshot?.band??0.05}]))}));
     $('#forward-status').textContent=status.message||'等待首次更新';$('#forward-status').className='tag '+(okay?'green':'amber');
     const latest=data.validation;
     $('#forward-updated').textContent=latest?`基准 ${latest.baseEnd} · 行情截至 ${latest.marketThrough} · 原策略信号截至 ${latest.signalThrough} · ${current?.name??'登记策略'}信号截至 ${latest.customSignalThrough}`
