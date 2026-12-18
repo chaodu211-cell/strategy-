@@ -69,13 +69,14 @@ if(['researchVersion','start','end'].some(key=>exportPanel.meta[key]!==panel.met
 const config=await read('tracking/config.json'),previous=await read('tracking/state.json');
 if(C.usesTriangle(document.config)||C.usesTriangle(config.custom))exportPanel.vixTermRelease=panel.vixTermRelease=await read('public/vix-term-release.json');
 if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))exportPanel.gfsiSignals=panel.gfsiSignals=await read('public/gfsi-signals.json');
+if(C.usesBreadth(document.config)||C.usesBreadth(config.custom))exportPanel.breadthSignals=panel.breadthSignals=await read('public/breadth-signals.json');
 const bbConfig=C.usesBb(document.config)?document.config:config.custom;
 const bbOas=C.usesBb(bbConfig)?await read('public/bb-oas.json'):null;
 const revisionZero=C.usesRevisionZero(document.config)?await read('public/revision-zero.json').then(validateRevisionZeroAsset):null;
 const frozen=C.withRevisionZeroInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),document.config,revisionZero);
 const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
-const custom={...validated,rules:validated.rules.filter(rule=>!C.isBottomRule(rule.id)||suppliedRules.has(rule.id))};
+const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||rule.id==='breadth')||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
 // Legacy exports omitted these false switches. Preserve their version digest on re-import.
 for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled','revisionZeroGateReleaseEnabled','gfsiAboveCapEnabled','blueCappedCompareEnabled']){

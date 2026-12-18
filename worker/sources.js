@@ -97,6 +97,15 @@ export async function loadGfsiSignals(fetchImpl, previous) {
     fetchText(fetchImpl, rawURL(GFSI_REPO, revision, 'output/web/' + file))));
   return gfsiSignalSnapshot(revision, daily, signals);
 }
+export function breadthSnapshot(dates,flags,snapMap,revision,through){
+  if(!Array.isArray(flags)||flags.length!==dates.length||!/^[a-f\d]{40}$/.test(revision||'')||!dateValid(through))return null;
+  const events={};
+  dates.forEach((date,i)=>{
+    const snap=snapMap?.get(date),recorded=snap&&Object.hasOwn(snap,'宽度背离')&&snap['宽度背离']!=='';
+    if(recorded?Number(snap['宽度背离'])===1:flags[i]===true||flags[i]===1)events[date]=true;
+  });
+  return{sourceRevision:revision,through,events};
+}
 function eventFromFlags(dates,flags,type,label){let i=flags.length-1;while(i>=0&&!flags[i])i--;return{type,label,date:i>=0?dates[i]:null,age:i>=0?dates.length-1-i:null};}
 function validateDates(dates){if(!Array.isArray(dates)||dates.length<252)throw new Error('模型交易日历不足');for(let i=0;i<dates.length;i++){if(!dateValid(dates[i])||(i&&dates[i]<=dates[i-1]))throw new Error('模型交易日历无效');}}
 
@@ -130,6 +139,8 @@ async function loadBest(fetchImpl,marketInput=null) {
     fit.temp_red=snap&&snap['红点温度']!==''?Number(snap['红点温度']):data.series.temperature_sell[i];
     return{date,fit,qqqDisplay:data.series.ndx[i]};
   });
+  // 宽度背离（2026-12-18 起由最优拟合发布）：快照已记录的日子用快照，其余用页面回算序列。旧页面没有此序列时为 null。
+  const breadth=breadthSnapshot(dates,data.series.breadth_flag,snapMap,commitSHA,data.as_of);
   const events=[['red','实心红点'],['red_ad','空心红点'],['blue','实心蓝点'],['yellow','黄点']].map(([type,label])=>eventFromFlags(dates,rows.map(r=>r.fit[type]),type,label));
   const last=rows.at(-1);
   let input=snapshotVerified?inputResult.value:null;
@@ -138,7 +149,7 @@ async function loadBest(fetchImpl,marketInput=null) {
   if(input && (input.schemaVersion!==1||input.priceBasis!=='adjusted'||!dateValid(input.as_of)))throw new Error('monitor-inputs.json 的版本或价格口径无效');
   if(input && input.health?.ok!==true){warnings.push('ETF 输入健康校验未通过，暂停推进组合；保留已核验的模型读数。');input=null;}
   if(input?.as_of>data.as_of)warnings.push('ETF 数据领先最优拟合信号，组合仅使用信号已发布的交易日。');
-  return{data,status,rows,input,events,source:{id:'best-weights',name:'最优拟合',repo:BEST_REPO,url:SOURCE_URLS.bestPage,repositoryURL:`https://github.com/${BEST_REPO}`,commitSHA,publishedCommitSHA:status.sha||null,observationDate:data.as_of,publishedAt:status.generated_at||data.generated_at,upstreamFetchOk:status.fetch_ok===true,health:status.fetch_ok?'healthy':'degraded',warnings},last};
+  return{data,status,rows,input,events,breadth,source:{id:'best-weights',name:'最优拟合',repo:BEST_REPO,url:SOURCE_URLS.bestPage,repositoryURL:`https://github.com/${BEST_REPO}`,commitSHA,publishedCommitSHA:status.sha||null,observationDate:data.as_of,publishedAt:status.generated_at||data.generated_at,upstreamFetchOk:status.fetch_ok===true,health:status.fetch_ok?'healthy':'degraded',warnings},last};
 }
 
 export function computeCredit(raw,nas,params) {

@@ -29,6 +29,9 @@ const [base,seed,prior,priorForward]=await Promise.all([read('public/data.json')
 let vixTermRelease=prior?.vixTermRelease;
 const gfsiPath='public/gfsi-signals.json';
 let gfsiSignals=await read(gfsiPath).catch(()=>null);
+// 宽度背离亮灯日（最优拟合页面与信号快照），供自定义规则「宽度背离」使用。
+const breadthPath='public/breadth-signals.json';
+let breadthSignals=await read(breadthPath).catch(()=>null);
 const bbPath='public/bb-oas.json';
 let bbOas=await read(bbPath).then(validateBbAsset).catch(()=>null);
 const revisionZeroPath='public/revision-zero.json';
@@ -70,11 +73,19 @@ try{
   }else if(C.usesGfsi(config.custom)){
     status.warnings.push('GFSI 更新未完成，沿用上次读数。'+(gfsiUpdate.error??''));
   }
+  const breadthUpdate=remote.best?.breadth;
+  if(C.hasBreadthCoverage(breadthUpdate,breadthSignals?.through??'2000-01-01')){
+    if(breadthUpdate.sourceRevision!==breadthSignals?.sourceRevision||breadthUpdate.through!==breadthSignals?.through)await save(breadthPath,breadthUpdate);
+    breadthSignals=breadthUpdate;
+  }else if(C.usesBreadth(config.custom)){
+    status.warnings.push('宽度背离更新未完成，沿用上次读数。');
+  }
   const observedTriangle=remote.best?.data?.vix_term_release;
   if(C.hasTriangleCoverage(observedTriangle,vixTermRelease?.through??'2006-01-01'))vixTermRelease=observedTriangle;
   const observedAt=new Date().toISOString();
   const evidence={observedAt,marketFetchedAt:market.fetchedAt,sources:remote.sources,modelRows:remote.rows.filter(r=>r.date>(state.checkpoint?.date||'2026-10-22')),marketRows:market.rows.filter(r=>r.date>=(state.strategies.map(s=>s.lastDate).filter(Boolean).sort()[0]||config.startDate))};
   if(C.usesGfsi(config.custom))evidence.gfsiSignals=gfsiSignals;
+  if(C.usesBreadth(config.custom))evidence.breadthSignals=breadthSignals;
   if(C.usesBb(config.custom))evidence.bbOas={commitSHA:bbOas?.commitSHA,csvSHA256:bbOas?.csvSHA256,through:bbOas?.through};
   if(C.usesRevisionZero(config.custom)&&revisionZero){
     const {commitSHA,htmlSHA256,through}=revisionZero;
@@ -110,10 +121,10 @@ try{
     // The vix release is published a trading day after the fit model, and GFSI the morning after.
     // A row past either could never yield a target, so the newest row would block every run and the
     // strategy would keep an ever older target. Hold such rows until every input the rules read covers them.
-    const inputEnd=[C.usesTriangle(config.custom)&&(triangleSeries?.through??''),C.usesGfsi(config.custom)&&(gfsiSignals?.through??'')].filter(x=>x!==false).sort()[0];
+    const inputEnd=[C.usesTriangle(config.custom)&&(triangleSeries?.through??''),C.usesGfsi(config.custom)&&(gfsiSignals?.through??''),C.usesBreadth(config.custom)&&(breadthSignals?.through??'')].filter(x=>x!==false).sort()[0];
     const extra=state.customRows||[],lastDate=extra.at(-1)?.date||panel.dates.at(-1);
     const fresh=remote.rows.filter(r=>r.date>lastDate),held=inputEnd===undefined?[]:fresh.filter(r=>r.date>inputEnd);
-    if(held.length)status.warnings.push(`vix反转或 GFSI 仅覆盖到 ${inputEnd||'（缺失）'}，自定义策略暂缓追加 ${held.map(r=>r.date).join('、')}，按已覆盖的最新信号日产生目标。`);
+    if(held.length)status.warnings.push(`vix反转、GFSI 或宽度背离仅覆盖到 ${inputEnd||'（缺失）'}，自定义策略暂缓追加 ${held.map(r=>r.date).join('、')}，按已覆盖的最新信号日产生目标。`);
     for(const row of fresh.filter(r=>!held.includes(r))){
       const {r,i}=byMarket.get(row.date)||{};if(!r||i<1)throw new Error('自定义跟踪缺少连续行情');
       const expected=market.rows[i-1].date;
@@ -133,6 +144,7 @@ try{
       panel.vixTermRelease=triangleSeries;
     }
     if(C.usesGfsi(registered))panel.gfsiSignals=gfsiSignals;
+    if(C.usesBreadth(registered))panel.breadthSignals=breadthSignals;
     if(C.usesDgs30(registered)){
       panel.dgs30=(await read('public/dgs30.json')).yieldsBp;
       const warning=await extendDgs30(panel,extra);
@@ -142,6 +154,8 @@ try{
       status.warnings.push('vix反转信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
     }else if(C.usesGfsi(registered)&&!C.hasGfsiCoverage(gfsiSignals,panel.meta.end)){
       status.warnings.push('GFSI 底部信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
+    }else if(C.usesBreadth(registered)&&!C.hasBreadthCoverage(breadthSignals,panel.meta.end)){
+      status.warnings.push('宽度背离信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
     }else{
       const source=registeredBbInputs(panel,registered,extra,prior?.customHistory,bbOas,{deferOnMissingCoverage:true});
       if(!source){
@@ -202,7 +216,7 @@ if(researchHistory&&registration){
       read('public/dgs30.json'),vixTermRelease??read('public/vix-term-release.json')
     ]);
     const extension=customHistory(panel,researchHistory,state.customRows??[],market?.rows??[],customExtension);
-    const updated=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,registration,gfsiSignals,bbOas,revisionZero);
+    const updated=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,registration,gfsiSignals,bbOas,revisionZero,breadthSignals);
     customExtension=extension;
     validation=updated;
   }catch(error){
