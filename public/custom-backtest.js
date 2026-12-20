@@ -389,7 +389,7 @@
       // The comparison takes both sides after the CCC stress cap / GFSI限高 (and its release), so blue does not step
       // aside for a GFSI 4x that is then capped below blue's own target. Registered versions without the key compare
       // before the caps, as they always did; without the stress cap there is nothing to apply.
-      const cappedForBlue=(r,x)=>cfg.blueCappedCompareEnabled===true&&cfg.cccStressBlueLimitEnabled?stressBlueLimit(data,cfg,t,defaultAsset,x,cfg.gfsiAboveCapEnabled===true&&r?.id===GFSI.id&&!!(mask&ABOVE_MASK)).exposure:x;
+      const cappedForBlue=(r,x)=>cfg.blueCappedCompareEnabled===true&&cfg.cccStressBlueLimitEnabled?stressBlueLimit(data,cfg,t,defaultAsset,x,cfg.gfsiAboveCapEnabled===true&&r?.id===GFSI.id&&!!(mask&ABOVE_MASK)&&!stressSinceGfsi(data,r,t)).exposure:x;
       const blueExposure=cappedForBlue(blue,comparisonExposure(blue)),baselineExposure=cappedForBlue(baseline,comparisonExposure(baseline));
       const eligible=blueExposure+1e-12*Math.max(1,Math.abs(blueExposure),Math.abs(baselineExposure))>=baselineExposure;
       blueComparison={enabled:blue.onlyIfNotLower!==false,blueExposure,baselineExposure,baselineState:bearGate?.baselineGated?'熊市闸门后的'+(stackApplies(baseline)?stackLabel:baseline?.label||'常态'):stackApplies(baseline)?stackLabel:baseline?.label||'常态',baselineRule:baseline?.id||null,eligible,selected:false};
@@ -419,7 +419,7 @@
     if(tool)weights[tool.index]=weight;weights[bil]=1-weight;
     const originalExposure=tool?weight*tool.leverage:0;
     const limited=Math.abs(originalExposure-requested)>1e-9*Math.max(1,Math.abs(requested));
-    const gfsiAbove=cfg.gfsiAboveCapEnabled===true&&winner?.id===GFSI.id&&!!(mask&ABOVE_MASK);
+    const gfsiAbove=cfg.gfsiAboveCapEnabled===true&&winner?.id===GFSI.id&&!!(mask&ABOVE_MASK)&&!stressSinceGfsi(data,winner,t);
     const cccStressBlueLimit=cfg.cccStressBlueLimitEnabled?stressBlueLimit(data,cfg,t,defaultAsset,originalExposure,gfsiAbove):null;
     const bb=usesBb(cfg)?{...data.bbReadings[t],creditAboveRaw:!!(data.signals[t]&ABOVE_MASK),creditAbove:!!(mask&ABOVE_MASK),
       aboveSkipped:cfg.rules[ABOVE_INDEX].action!=='ignore'&&!!((data.signals[t]^mask)&ABOVE_MASK),capReleased:cccStressBlueLimit?.released===true}:null;
@@ -553,6 +553,8 @@
     else if(dd>=-.1-1e-12){if(m.active)m.releaseDate=data.dates[t];m.active=false;}
     return{enabled:true,active:m.active,referenceNAV:m.nav,peak:m.peak,drawdown:dd,trigger:.2,recovery:.1,multiplier:m.active?.5:1,triggerDate:m.triggerDate,releaseDate:m.releaseDate,referenceStartDate:data.dates[0],basis:'target_weight_etf_return',applied:false};
   }
+  // CCC extreme stress (bit 7) on any row from the GFSI signal day through t.
+  function stressSinceGfsi(data,r,t){for(let k=r.sourceIndex;k<=t;k++)if(data.signals[k]&(1<<7))return true;return false;}
   function stressBlueLimit(data,cfg,t,monitorAsset,originalExposure,gfsiAbove=false){
     const index=data.symbols.findIndex(s=>s.symbol===monitorAsset&&s.leverage===1);
     const sample=index<0?[]:data.returns.slice(Math.max(0,t-9),t+1).map(row=>row[index]);
@@ -561,7 +563,8 @@
     const volatility=ready?Math.sqrt(sum(sample.map(v=>(v-mean)**2))/9)*Math.sqrt(252):null;
     const cap=ready?Math.min(3,volatility===0?Infinity:.5/volatility):null;
     // GFSI限高: a GFSI 4x entry while credit is already above its 200-day line, before the CCC stress percentile
-    // switches the cap on (2011-08), takes the same cap and release.
+    // switches the cap on (2011-08), takes the same cap and release. Once stress has occurred since the GFSI
+    // signal day, GFSI限高 no longer applies (stressSinceGfsi; 2026-12-20).
     const stress=!!(data.signals[t]&(1<<7)),active=stress||gfsiAbove;
     const capped=active&&ready&&originalExposure>0?Math.min(originalExposure,cap):originalExposure;
     // Credit healing alone is not enough: a BB rollover while the Nasdaq-100 is still falling (2008-11)
