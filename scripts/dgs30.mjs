@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 
 const SERIES='https://fred.stlouisfed.org/series/DGS30';
 const CSV='https://fred.stlouisfed.org/graph/fredgraph.csv';
+const API='https://api.stlouisfed.org/fred/series/observations';
 const iso=date=>date.toISOString().slice(0,10);
 const dayMs=86400000;
 
@@ -58,6 +59,17 @@ export function alignDgs30(dates,observations){
 
 export async function fetchDgs30(first,last){
   const from=iso(new Date(Date.parse(first)-7*dayMs));
+  // fredgraph.csv refuses most requests from CI runners; use the official API when a key is set,
+  // and return the same CSV shape so parsing and alignment are unchanged.
+  const key=(process.env.FRED_API_KEY??'').trim();
+  if(/^[0-9a-f]{32}$/.test(key)){
+    const query=new URLSearchParams({series_id:'DGS30',api_key:key,file_type:'json',observation_start:from,observation_end:last});
+    const response=await fetch(API+'?'+query,{signal:AbortSignal.timeout(15000)});
+    if(!response.ok)throw new Error('FRED API DGS30 HTTP '+response.status);
+    const {observations}=await response.json();
+    if(!Array.isArray(observations))throw new Error('FRED API DGS30 返回格式无效');
+    return ['observation_date,DGS30',...observations.map(o=>`${o.date},${o.value}`)].join('\n');
+  }
   const query=new URLSearchParams({id:'DGS30',cosd:from,coed:last});
   const response=await fetch(CSV+'?'+query,{signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new Error('FRED DGS30 HTTP '+response.status);

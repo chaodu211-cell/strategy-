@@ -52,6 +52,7 @@ jobs:
       - name: Update models, holdings and append NAV
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: node scripts/daily-update.mjs
       - name: Save daily ledger
         run: |
