@@ -187,13 +187,18 @@ function renderUpstream(){
   const up=UPSTREAM||{},name=registeredStrategy?.name||'登记策略',cfg=registeredStrategy?.configSnapshot;
   const ruleUse=(id,label)=>{const r=registeredRule(id);if(!r||r.action==='ignore')return `${name}：未使用此信号。`;
     return `${name}：${label}后 ${r.days} 个交易日内，抄底至 ${r.value}× 底层敞口（优先级 ${r.priority}）。`;};
+  // The GFSI 4x target is not final: the CCC stress cap and GFSI限高 (pre-stress only since 2026-12-20) apply on top.
+  const gfsiUse=text=>{const r=registeredRule('gfsi');if(!r||r.action==='ignore'||!cfg?.cccStressBlueLimitEnabled)return text;
+    const release=cfg.cccStressBbReleaseEnabled?'；BB 回落且纳指高于 10 日线时当天解除':'';
+    const above=cfg.gfsiAboveCapEnabled?`利差高于 200 日线、且自 GFSI 信号日以来尚未出现 CCC 极端压力时，同样按此上限封顶（GFSI限高）；信号后一旦出现过极端压力，不再限高，压力解除即恢复 ${r.value}×。`:`压力解除即恢复 ${r.value}×。`;
+    return `${text.replace(/。$/,'')}，为封顶前目标。CCC 极端压力（252 日分位 ≥ 95）期间，最终目标封顶至 min(3, 50% ÷ 10 日波动率)${release}。${above}`;};
   const g=up.gfsi;
   if(g)auxCard('model-gfsi',{tag:g.bottomActive?'抄底窗口':'无底部信号',level:g.bottomActive?'active':g.pct3y>=80?'watch':'clear',
     value:`${g.pct3y}`,sub:`GFSI ${g.gfsi} · 20 日前分位 ${g.pct3yPrev20??'—'} · 读数 ${g.date}`,
     facts:[g.lastBottom?`最近底部信号 ${g.lastBottom}（${g.bottomAge} 个交易日前${g.bottomActive?`，仍在 ${g.windowDays} 日窗口内`:''}）`:'尚无底部信号',
       g.lastTop?`最近顶部预警 ${g.lastTop.date} · ${g.lastTop.verdict}`:'',
       ...(g.recent||[]).filter(r=>r.date>(g.lastBottom||'')&&r.kind!=='顶部预警').map(r=>`${r.date} ${r.kind}（${r.verdict}，不参与持仓）`)],
-    usage:ruleUse('gfsi','底部信号')});
+    usage:gfsiUse(ruleUse('gfsi','底部信号'))});
   const v=up.vix;
   if(v)auxCard('model-vix',{tag:v.active?'持仓窗口':'未触发',level:v.active?'active':'clear',
     value:v.lastEvent||'—',sub:v.age!==null?`${v.age} 个交易日前 · 数据至 ${v.through}`:'',
