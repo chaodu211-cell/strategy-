@@ -10,16 +10,22 @@ let lastSuccessMonitor = null;
 let HISTORY_DETAILS = null;
 let historyLoadState = 'idle';
 let chartRange=null,chartRangeDates=[],rangeFrame=null;
-let customResult=null,customReadings=null;
+const historyRuns={exeter:null,custom:null};
+let historySource='exeter';
 let customExtension=null,latestVix=null,registeredStrategy=null,UPSTREAM=null;
-let customChartWindow='full';
+const historyWindows={exeter:'full',custom:'inSample'};
 let generateBacktest,backtestRunning=false,backtestKey,liveChecked=false;
 const annotationFilters = new Set(ModelAnnotations.TYPES.map(t=>t.id));
-const strategyDetails=StrategyDetails.attach(showHistory);
-function showHistory(){
-  $('#history').scrollIntoView({behavior:'smooth',block:'start'});
+const strategyDetails=StrategyDetails.attach(()=>selectHistory('exeter',true));
+function selectHistory(source,scroll=false){
+  if(historySource!==source){
+    historySource=source;
+    chartRange=null;
+  }
+  renderHistory();
+  if(scroll)$('#history').scrollIntoView({behavior:'smooth',block:'start'});
 }
-document.addEventListener('exeter-history',showHistory);
+document.addEventListener('exeter-history',()=>selectHistory('exeter',true));
 
 async function updateBacktest(force=false){
   if(!generateBacktest||!registeredStrategy||!liveChecked||backtestRunning)return;
@@ -122,20 +128,22 @@ function init() {
     document.dispatchEvent(new Event('exeter-refresh'));
   });
   $$('[data-custom-chart-window]').forEach(button => button.addEventListener('click', () => {
-    customChartWindow = button.dataset.customChartWindow;
+    historyWindows[historySource] = button.dataset.customChartWindow;
     chartRange = null;
     renderHistory();
   }));
   $('#download-snapshot').addEventListener('click', downloadSnapshot);
   $('#annotation-controls').addEventListener('change',event=>{const id=event.target.dataset.annotationFilter;if(!id)return;if(event.target.checked)annotationFilters.add(id);else annotationFilters.delete(id);renderHistory();});
   attachHistoryRangeControls();
-  generateBacktest=CustomControls.attach((result,readings)=>{
-    if(customResult?.config.name!==result.config.name)chartRange=null;
-    customResult=result;
-    customReadings=readings;
-    renderHistory();
+  generateBacktest=CustomControls.attach((result,readings,source)=>{
+    historyRuns[source]={result,readings};
+    if(source==='custom'){
+      chartRange=null;
+      selectHistory('custom',true);
+    }else if(historySource==='exeter')renderHistory();
   },()=>({extension:customExtension,vix:latestVix}));
-  $('#run-custom').addEventListener('click',()=>updateBacktest(true));
+  $('#run-exeter').addEventListener('click',()=>updateBacktest(true));
+  $$('[data-history-source]').forEach(button=>button.addEventListener('click',()=>selectHistory(button.dataset.historySource)));
   $('#open-strategy-details').addEventListener('click',()=>{
     const current=registeredAllocation();
     if(current)strategyDetails.open(current,'#open-strategy-details');
@@ -395,15 +403,27 @@ function renderDrawdownSummary(drawdowns,date,current){
   el.innerHTML=latest+`<strong class="drawdown-summary-title">区间回撤排名</strong><p class="drawdown-summary-note">底色覆盖峰值到谷底；回到前高前的下跌计为同一段。</p><ol class="drawdown-rank-list">${drawdowns.map((d,i)=>`<li class="history-dd--${i+1}"><span class="drawdown-rank-badge">第 ${i+1} 名</span><strong>${pct(d.value,2)}</strong><span class="drawdown-dates">${escapeHTML(d.peakDate)} → ${escapeHTML(d.troughDate)}</span><small>${d.recoveryDate?'修复 '+escapeHTML(d.recoveryDate):'区间内尚未修复'}</small></li>`).join('')}</ol>`;
 }
 function renderHistory(){
-  if(customResult)renderCustomHistory();
+  for(const button of $$('[data-history-source]')){
+    const source=button.dataset.historySource,active=source===historySource;
+    button.classList.toggle('active',active);
+    button.setAttribute('aria-pressed',active);
+    button.disabled=source==='custom'&&!historyRuns.custom;
+  }
+  const run=historyRuns[historySource],isCustom=historySource==='custom';
+  $('#history-chart-panel').hidden=!run;
+  $('#exeter-history-actions').hidden=isCustom;
+  $('#exeter-summary').hidden=isCustom||!historyRuns.exeter;
+  $('#custom-history-status').hidden=!isCustom;
+  $('#history-legend-name').textContent=isCustom?'自定义规则':'Exeter';
+  if(run)renderCustomHistory(run);
 }
 
-function renderCustomHistory() {
-  const result = customResult, detail = result.details;
+function renderCustomHistory({result,readings}) {
+  const detail=result.details;
   $('#history-custom-window-controls').hidden=false;
   const dates=result.history.map(point=>point.date),windows=chartPresets(dates);
-  if(customChartWindow==='outOfSample'&&dates.at(-1)<=windows.inSample.end)customChartWindow='inSample';
-  const range=currentChartRange(dates,'custom',windows[customChartWindow]);
+  if(historyWindows[historySource]==='outOfSample'&&dates.at(-1)<=windows.inSample.end)historyWindows[historySource]='inSample';
+  const range=currentChartRange(dates,historySource,windows[historyWindows[historySource]]);
   syncChartPresets(dates,windows,range,'[data-custom-chart-window]','customChartWindow');
   const {end,signalThrough}=result.sourceMeta;
   $('#history-live-status').textContent=signalThrough
@@ -416,11 +436,11 @@ function renderCustomHistory() {
   $('#chart-period').textContent=`${range.start} — ${range.end}`;
   loadHistoryDetails();
   const sourceAnnotations=HISTORY_DETAILS?.modelAnnotations||{},blueUnlock=result.config.rules.find(r=>r.id==='yellow').unlock.blueEnabled;
-  const customDescriptions={yellow:'最优拟合趋势下跌预警；Exeter 黄点按已启用的TDC、价格修复或实心蓝点条件解锁，不按持续天数结束。',blue:blueUnlock?'最优拟合实心蓝点；本次设置启用永久解除黄点锁定，解锁与是否实际抄底分开判断。':'最优拟合实心蓝点；本次设置未启用蓝点解除黄点锁定，操作依本次设置。',blue_soft:'最优拟合空心蓝点；不触发实心蓝点永久解锁，仓位依本次设置。'};
+  const customDescriptions={yellow:'最优拟合趋势下跌预警。黄点按已启用的TDC、价格修复或实心蓝点条件解锁。',blue:blueUnlock?'最优拟合实心蓝点；本次设置启用永久解除黄点锁定，解锁与是否实际抄底分开判断。':'最优拟合实心蓝点；本次设置未启用蓝点解除黄点锁定，操作依本次设置。',blue_soft:'最优拟合空心蓝点；不触发实心蓝点永久解锁，仓位依本次设置。'};
   const gfsiEvents=result.gfsiDates.map(date=>({date,type:'gfsi',label:'GFSI',description:'GFSI 模型发布的底部信号。'}));
-  const annotations={...sourceAnnotations,events:[...(sourceAnnotations.events||[]).map(e=>customDescriptions[e.type]?{...e,description:customDescriptions[e.type]}:e),...gfsiEvents],readings:customReadings};
+  const annotations={...sourceAnnotations,events:[...(sourceAnnotations.events||[]).map(e=>customDescriptions[e.type]?{...e,description:customDescriptions[e.type]}:e),...gfsiEvents],readings};
   const collection=ModelAnnotations.collect(annotations,detail,range,annotationFilters);renderAnnotationControls(collection);
-  $('#annotation-status').textContent=`Exeter 回测选区显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记。`;
+  $('#annotation-status').textContent=`本区间显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记。`;
   renderDrawdownSummary(m.drawdowns,range.end,m.currentDrawdown);
   drawChart(strategy,benchmark,detail,m.drawdowns,collection,annotations,result.config);
 }
