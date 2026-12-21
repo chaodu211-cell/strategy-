@@ -1,152 +1,10 @@
 (function(root){
   'use strict';
-  const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const STORAGE='dual-model-custom-v1';
-  function attach(onResult,getLatest=()=>({})){
-    const C=root.CustomBacktest,form=$('#custom-form'),status=$('#custom-status'),button=$('#run-custom');
-    const asset=form.elements.namedItem('asset'),method=form.elements.namedItem('momentumMethod');
-    const methodField=$('#momentum-method-field'),assetLabel=asset.closest('label');
-    method.innerHTML=Object.entries(C.MOMENTUM_METHODS).map(([id,option])=>`<option value="${id}">${esc(option.label)}</option>`).join('');
-    let data=null,loading=null,ratesLoading=null,lastResult=null,frozenInputs=null,busy=false;
-    const initial=C.defaults(),triangleDefault=initial.rules.find(r=>r.id==='triangle');
-    let draft=initial,migratedYellow=false,migratedTools=false,migratedBlueComparison=false,migratedBlueUnlock=false,migratedCreditStack=false,migratedBearGate=false,migratedMomentum=false;
-    try{const saved=JSON.parse(localStorage.getItem(STORAGE));if(saved){
-      if(Array.isArray(saved.rules)&&!saved.rules.some(r=>r?.id===triangleDefault.id))saved.rules.push(triangleDefault);
-      draft=C.validate({...saved,start:initial.start,end:initial.end});migratedMomentum=C.usesMomentum(draft)&&!saved.momentum?.longBond;migratedBearGate=Object.hasOwn(saved,'bear200Enabled');migratedCreditStack=saved.rules?.find(r=>r.id==='ccc_top')?.stackWithCredit===undefined;migratedYellow=!saved.rules?.find(r=>r.id==='yellow')?.unlock;migratedTools=Object.hasOwn(saved,'toolMode');migratedBlueComparison=saved.rules?.find(r=>r.id==='blue')?.onlyIfNotLower===undefined;migratedBlueUnlock=saved.rules?.find(r=>r.id==='yellow')?.unlock?.blueEnabled===undefined;}}catch{}
-    const bottomRules=C.RULES.filter(r=>C.isBottomRule(r.id));
-    const displayRules=C.RULES.filter(r=>!C.isBottomRule(r.id)).flatMap(r=>r.id==='blue'?[r,...bottomRules]:[r]);
-    function durationCell(r){
-      if(r.conditional)return '<span class="custom-state-duration">条件解锁</span>';
-      if(r.state)return '<span class="custom-state-duration">条件保持时</span>';
-      const days=`<label class="${C.isBottomRule(r.id)?'custom-window-label':'sr-only'}" for="rule-${r.id}-days" data-days-label>${r.label}持续交易日</label><input id="rule-${r.id}-days" data-rule-field="days" type="number" min="1" max="252" step="1" required>`;
-      if(!r.canExitOnWarning)return days;
-      return `<div class="custom-duration"><label class="sr-only" for="rule-${r.id}-duration">${r.label}退出方式</label><select id="rule-${r.id}-duration" data-rule-field="duration" aria-describedby="warning-exit-help"><option value="fixed">固定交易日</option><option value="warning">${esc(C.WARNING_EXIT_LABEL)}</option></select><div data-days-group>${days}</div></div>`;
-    }
-    $('#custom-rule-rows').innerHTML=displayRules.map(r=>`<tr data-custom-rule="${r.id}"><th scope="row"${r.id==='triangle'?' title="VIX 倒挂解除。以常态底层为标的，首次生效时一次性建立 n 倍敞口的抄底仓位，熊市闸门跳过该仓位。"':r.id==='gfsi'?' title="GFSI 模型发布的底部信号，响应方式与 vix反转相同。"':r.id==='breadth'?' title="最优拟合的宽度背离：纳指收盘在一年高点 2% 以内、宽度背离分 ≥ 80 连续 3 日。每个亮灯日都重新起算持续交易日。2026-12-18 加入，历史为回算。"':''}><span class="custom-rule-group">${r.group}</span>${esc(r.label)}</th><td><label class="sr-only" for="rule-${r.id}-action">${r.label}操作</label><select id="rule-${r.id}-action" data-rule-field="action">${Object.keys(C.ACTIONS).filter(key=>key!=='blue_ladder'||r.id==='blue').map(key=>`<option value="${key}">${esc(C.actionLabel(r.id,key))}</option>`).join('')}</select></td><td><label class="sr-only" for="rule-${r.id}-value">${r.label}敞口或乘数</label><div class="custom-number"><input id="rule-${r.id}-value" data-rule-field="value" type="number" min="0" max="3" step="0.05" required><span data-rule-unit></span></div></td><td>${durationCell(r)}</td><td><label class="sr-only" for="rule-${r.id}-priority">${r.label}优先级</label><input id="rule-${r.id}-priority" data-rule-field="priority" type="number" min="1" max="99" step="1" required></td></tr>${r.id==='ccc_top'?'<tr class="ccc-stack-options" id="ccc-stack-options"><td colspan="5"><label class="ccc-stack-toggle"><input id="ccc-top-stack" type="checkbox">见顶预警与信用压力或高于200日线累乘（默认）</label><p id="ccc-stack-preview"></p><p>仅当双方操作均为“常态敞口 × 乘数”且同时生效时累乘；信用压力与高于200日线先按优先级选一条，同级选表中靠前者，不进行三项累乘。组合以两条中较高的优先级与其他规则比较，仍可能被红点、黄点或蓝点等更高优先级规则覆盖。关闭后恢复单条优先级规则。</p></td></tr>':''}${r.id==='yellow'?'<tr class="yellow-unlock-options" id="yellow-unlock-options"><td colspan="5"><div class="yellow-unlock-settings"><div><label class="yellow-toggle"><input id="yellow-tdc-enabled" type="checkbox">TDC 回落时解除</label><label for="yellow-tdc-threshold">TDC 严格低于<input id="yellow-tdc-threshold" type="number" min="0" max="100" step="0.1" required></label></div><div><label class="yellow-toggle"><input id="yellow-price-enabled" type="checkbox">QQQ 价格修复时解除</label><label for="yellow-repair-pct">距52周高点不超过<span class="custom-number"><input id="yellow-repair-pct" type="number" min="0" max="100" step="0.1" required><span>%</span></span></label></div><div class="yellow-blue-option"><label class="yellow-toggle"><input id="yellow-blue-enabled" type="checkbox">实心蓝点永久解锁（默认）</label><p>实心蓝点出现即解除本次黄点锁定；蓝点窗口结束也不重新锁仓，直到新黄点再次触发。</p></div></div><p class="yellow-unlock-note">任一已启用条件满足即解除，至少启用一项。黄点当日先锁定，从下一信号日起检查；不按持续天数结束。价格修复使用QQQ复权收盘价与最近252个交易日最高收盘价比较，至少60个有效交易日。缺失读数不视为达标。</p><p class="yellow-unlock-note">解除后按其他有效规则或常态配置，次一交易日收盘成交。勾选蓝点永久解锁后，解锁先于持仓规则与敞口比较，与蓝点操作是否启用、是否成交无关；空心蓝点不计。黄蓝同日先锁定；解除后，只有新黄点才会再次锁定。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-comparison-options" id="blue-comparison-options"><td colspan="5"><label class="blue-comparison-toggle"><input id="blue-only-if-not-lower" type="checkbox">仅当抄底敞口不小于当日常态/锁仓敞口时执行（默认）</label><p>先排除实心蓝点，按当天其余有效规则计算常态/锁仓目标，再与抄底目标比较；相等也满足。未达标则沿用当天配置，达标后仍按优先级执行。开启「CCC压力位蓝点限制」时，双方都先按当日压力位上限 / GFSI限高（含解除）封顶再比较，避免让位给随后被封到更低的 4 倍抄底。比较带方向的目标底层敞口（空头为负），不是ETF资金权重或漂移后的实际持仓。黄点是否永久解除取决于“实心蓝点永久解锁”开关，与是否实际采用抄底配置分开判断。</p></td></tr>':''}${r.id==='blue'?'<tr class="blue-ladder-options" id="blue-ladder-options" hidden><td colspan="5"><div class="blue-ladder-settings"><label for="rule-blue-asset" class="blue-asset-label">分批买入标的<select id="rule-blue-asset"><option value="inherit">跟随常态（原设置）</option><option value="momentum">动量 · QQQ / SOXX</option><option value="QQQ">QQQ · 纳指100</option><option value="SOXX">SOXX · 半导体</option></select></label><label for="rule-blue-steps">分批数 n<input id="rule-blue-steps" type="number" min="1" max="252" step="1" required></label><div><strong id="blue-ladder-asset-title">分批买入独立标的 · 滚动40个交易日</strong><p id="blue-ladder-preview"></p><p id="blue-ladder-duration-note"></p><p>每个实心蓝点日增加一份 x/n，最多 x 倍。仍按优先级、可交易工具及再平衡带执行。融资年利率固定5%。</p></div></div></td></tr>':''}`).join('');
-    function syncRows(){
-      $('#revision-zero-gate-release-enabled').disabled=!$('#bear-gate-enabled').checked;
-      $('#ccc-stress-bb-release-enabled').disabled=!$('#ccc-stress-blue-limit-enabled').checked;
-      $('#gfsi-above-cap-enabled').disabled=!$('#ccc-stress-blue-limit-enabled').checked;
-      const monitorAsset=asset.value;
-      $('#ccc-blue-limit-monitor').textContent=`当前监测：${monitorAsset==='momentum'?'动量选中的 QQQ / SOXX（每个信号日随常态选品结果变化）':monitorAsset}，由常态底层设置决定 · 10日年化实现波动率。`;
-      const blueAsset=$('#rule-blue-asset');
-      const blueMomentum=$('#rule-blue-action').value==='blue_ladder'&&blueAsset.value==='momentum';
-      const momentum=monitorAsset==='momentum'||blueMomentum;
-      const anchor=blueMomentum&&monitorAsset!=='momentum'?blueAsset.closest('label'):assetLabel;
-      if(anchor.nextElementSibling!==methodField)anchor.after(methodField);
-      methodField.hidden=method.disabled=!momentum;
-      $('#momentum-options').hidden=!momentum;
-      const layers=C.MOMENTUM_METHODS[method.value];
-      $('#momentum-weakness').hidden=!layers.weakness;
-      $('#momentum-bond').hidden=!layers.longBond;
-      $('#momentum-bond-release').hidden=method.value!=='combined';
-      form.querySelectorAll('[data-custom-rule]').forEach(row=>{
-        const action=row.querySelector('[data-rule-field="action"]').value,ladder=action==='blue_ladder',disabled=['ignore','flat'].includes(action);
-        const amount=row.querySelector('[data-rule-field="value"]');amount.disabled=disabled;
-        if(ladder)amount.removeAttribute('max');
-        else amount.max=String(C.ruleValueMax(row.dataset.customRule,action));
-        amount.step=ladder?'any':'0.05';
-        row.querySelector('[data-rule-unit]').textContent=disabled?'—':action==='scale'&&!C.isBottomRule(row.dataset.customRule)?'乘数':ladder?'x 倍':'倍';
-        row.querySelector('[data-rule-field="priority"]').disabled=action==='ignore';
-        const days=row.querySelector('[data-rule-field="days"]'),duration=row.querySelector('[data-rule-field="duration"]');
-        const exitOnWarning=duration?.value==='warning';
-        if(duration)duration.disabled=action==='ignore';
-        if(days){
-          if(ladder)days.value=40;
-          const hideDays=row.dataset.customRule==='blue'&&exitOnWarning;
-          const group=row.querySelector('[data-days-group]');
-          if(group)group.hidden=hideDays;
-          days.disabled=action==='ignore'||ladder||hideDays;
-          if(C.isBottomRule(row.dataset.customRule)){
-            const label=row.querySelector('[data-days-label]');
-            label.textContent=exitOnWarning?'入场窗口（交易日）':`${C.RULES.find(r=>r.id===row.dataset.customRule).label}持续交易日`;
-            label.classList.toggle('sr-only',!exitOnWarning);
-          }
-        }
-        if(row.dataset.customRule==='blue'){
-          const compare=['blue_ladder','long','scale'].includes(action);$('#blue-comparison-options').hidden=!compare;$('#blue-only-if-not-lower').disabled=!compare;
-          $('#blue-ladder-options').hidden=!ladder;$('#rule-blue-steps').disabled=!ladder;$('#rule-blue-asset').disabled=!ladder;
-          row.querySelector('label[for="rule-blue-value"]').textContent=ladder?'实心蓝点目标上限 x（倍）':'实心蓝点敞口或乘数';
-          const x=row.querySelector('[data-rule-field="value"]').value,n=$('#rule-blue-steps').value,mode=$('#rule-blue-asset').value,chosen=mode==='inherit'?form.elements.namedItem('asset').value:mode,asset=chosen==='momentum'?'动量选中的 QQQ / SOXX':chosen;
-          $('#blue-ladder-asset-title').textContent=`买入 ${asset}${mode==='inherit'?'（跟随常态）':'（蓝点独立设置）'} · ${exitOnWarning?C.WARNING_EXIT_LABEL:'滚动40个交易日'}`;
-          $('#blue-ladder-preview').textContent=`目标 ${asset} 敞口 = ${x||'x'} × min(1, ${exitOnWarning?'上次预警后的':'最近40日的'}实心蓝点天数 ÷ ${n||'n'}) 倍。`;
-          $('#blue-ladder-duration-note').textContent=exitOnWarning?'从最近一次预警后累计实心蓝点。再次预警时退出，累计次数清零。':'旧蓝点移出窗口后目标可能回落。窗口结束后回到其他有效规则或常态。';
-        }
-        if(row.dataset.customRule==='ccc_top'){
-          $('#ccc-top-stack').disabled=action!=='scale';
-          const val=id=>Number($('#rule-'+id+'-value').value),base=Number(form.elements.namedItem('baseExposure').value),top=val('ccc_top');
-          $('#ccc-stack-preview').textContent=action!=='scale'?'见顶预警改为“常态敞口 × 乘数”时可启用累乘。':!$('#ccc-top-stack').checked?'累乘已关闭：同时出现的规则只按优先级选择一条。':`两条均为乘数操作且同时生效时：与信用压力组合 ${base} × ${top} × ${val('ccc_stress')} = ${Number((base*top*val('ccc_stress')).toFixed(6))} 倍；与高于200日线组合 ${base} × ${top} × ${val('ccc_above')} = ${Number((base*top*val('ccc_above')).toFixed(6))} 倍底层敞口。`;
-        }
-        if(row.dataset.customRule==='yellow'){
-          const ignored=action==='ignore';$('#yellow-unlock-options').hidden=ignored;
-          $('#yellow-tdc-enabled').disabled=ignored;$('#yellow-price-enabled').disabled=ignored;$('#yellow-blue-enabled').disabled=ignored;
-          $('#yellow-tdc-threshold').disabled=ignored||!$('#yellow-tdc-enabled').checked;
-          $('#yellow-repair-pct').disabled=ignored||!$('#yellow-price-enabled').checked;
-        }
-        row.classList.toggle('rule-ignored',action==='ignore');
-      });
-    }
-    function write(c){
-      for(const key of ['name','asset','baseExposure','band','costMultiplier']){
-        const input=form.elements.namedItem(key);input.value=key==='band'?c[key]*100:c[key];
-      }
-      form.elements.namedItem('allowSynthetic').checked=c.allowSynthetic;
-      method.value=c.momentum?.method??C.DEFAULT_MOMENTUM_METHOD;
-      $('#momentum-lookback-vote').checked=c.momentum?.lookbackVote===true;
-      $('#bear-gate-enabled').checked=c.bearGateEnabled===true;
-      $('#bear-gate-method').value=c.bearGateMethod??'ma200';
-      $('#revision-zero-gate-release-enabled').checked=c.revisionZeroGateReleaseEnabled===true;
-      $('#drawdown-gate-enabled').checked=c.drawdownGateEnabled===true;
-      $('#ccc-stress-blue-limit-enabled').checked=c.cccStressBlueLimitEnabled===true;
-      $('#ccc-above-bb-confirm-enabled').checked=c.cccAboveBbConfirmEnabled===true;
-      $('#ccc-stress-bb-release-enabled').checked=c.cccStressBbReleaseEnabled===true;
-      $('#gfsi-above-cap-enabled').checked=c.gfsiAboveCapEnabled===true;
-      for(const r of c.rules){
-        const row=form.querySelector(`[data-custom-rule="${r.id}"]`);
-        for(const key of ['action','value','days','priority']){
-          const input=row.querySelector(`[data-rule-field="${key}"]`);if(input)input.value=r[key];
-        }
-        const duration=row.querySelector('[data-rule-field="duration"]');
-        if(duration)duration.value=r.exitOnWarning?'warning':'fixed';
-      }
-      $('#ccc-top-stack').checked=c.rules.find(r=>r.id==='ccc_top').stackWithCredit!==false;
-      $('#rule-blue-steps').value=c.rules.find(r=>r.id==='blue').steps??10;
-      $('#rule-blue-asset').value=c.rules.find(r=>r.id==='blue').asset??'inherit';
-      $('#blue-only-if-not-lower').checked=c.rules.find(r=>r.id==='blue').onlyIfNotLower!==false;
-      const unlock=c.rules.find(r=>r.id==='yellow').unlock;
-      $('#yellow-tdc-enabled').checked=unlock.tdcEnabled;$('#yellow-tdc-threshold').value=unlock.tdcThreshold;
-      $('#yellow-blue-enabled').checked=unlock.blueEnabled;$('#yellow-price-enabled').checked=unlock.priceEnabled;$('#yellow-repair-pct').value=unlock.repairPct;
-      syncRows();
-    }
-    function read(){
-      const v=key=>form.elements.namedItem(key).value;
-      const rules=C.RULES.map(r=>{
-        const row=form.querySelector(`[data-custom-rule="${r.id}"]`),val=k=>row.querySelector(`[data-rule-field="${k}"]`)?.value;
-        const exitOnWarning=val('duration')==='warning';
-        let days=r.state?1:Number(val('days'));
-        if(r.id==='blue'&&exitOnWarning&&!(Number.isInteger(days)&&days>=1&&days<=252))days=r.days;
-        const rule={id:r.id,action:val('action'),value:Number(val('value')),priority:Number(val('priority'))};
-        if(r.conditional){
-          rule.unlock={tdcEnabled:$('#yellow-tdc-enabled').checked,tdcThreshold:Number($('#yellow-tdc-threshold').value),
-            priceEnabled:$('#yellow-price-enabled').checked,repairPct:Number($('#yellow-repair-pct').value),blueEnabled:$('#yellow-blue-enabled').checked};
-        }else rule.days=days;
-        if(exitOnWarning)rule.exitOnWarning=true;
-        if(r.id==='ccc_top')rule.stackWithCredit=$('#ccc-top-stack').checked;
-        if(r.id==='blue')Object.assign(rule,{asset:$('#rule-blue-asset').value,steps:Number($('#rule-blue-steps').value),
-          onlyIfNotLower:$('#blue-only-if-not-lower').checked});
-        return rule;
-      });
-      return{schemaVersion:1,name:v('name'),asset:v('asset'),momentum:{method:method.value,...($('#momentum-lookback-vote').checked?{lookbackVote:true}:{})},
-        bearGateEnabled:$('#bear-gate-enabled').checked,bearGateMethod:$('#bear-gate-method').value,
-        revisionZeroGateReleaseEnabled:$('#revision-zero-gate-release-enabled').checked,
-        drawdownGateEnabled:$('#drawdown-gate-enabled').checked,cccStressBlueLimitEnabled:$('#ccc-stress-blue-limit-enabled').checked,
-        cccAboveBbConfirmEnabled:$('#ccc-above-bb-confirm-enabled').checked,cccStressBbReleaseEnabled:$('#ccc-stress-bb-release-enabled').checked,
-        gfsiAboveCapEnabled:$('#ccc-stress-blue-limit-enabled').checked&&$('#gfsi-above-cap-enabled').checked,
-        blueCappedCompareEnabled:$('#blue-only-if-not-lower').checked,
-        baseExposure:Number(v('baseExposure')),band:Number(v('band'))/100,costMultiplier:Number(v('costMultiplier')),
-        allowSynthetic:form.elements.namedItem('allowSynthetic').checked,rules};
-    }
-    function dirty(){syncRows();if(busy)return;status.textContent=lastResult?'设置已修改。图中仍为上次生成的回测，请点击“生成回测”应用新设置。':'设置完成后点击“生成回测”。';status.classList.remove('error');$('#custom-stale').hidden=!lastResult;}
+  const $=s=>document.querySelector(s);
+  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function attach(onResult,getLatest){
+    const C=root.CustomBacktest,status=$('#custom-status'),button=$('#run-custom');
+    let data,loading,ratesLoading,lastResult,frozenInputs;
     function load(){
       if(data)return Promise.resolve(data);
       if(!loading)loading=fetch('./custom-inputs.json?v=20261111-fit',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('历史行情读取失败，请稍后重试。');return r.json();}).then(value=>{if(value.schemaVersion!==1)throw new Error('历史行情格式无效。');data=value;return value;}).catch(e=>{loading=null;throw e;});
@@ -162,20 +20,10 @@
       }).catch(e=>{ratesLoading=null;throw e;});
       return ratesLoading;
     }
-    write(draft);
-    if(migratedBlueComparison)status.textContent='蓝点已默认启用敞口比较：抄底目标不小于当天常态/锁仓目标时才允许执行。请重新生成回测应用新设置。';
-    if(migratedTools)status.textContent='已统一使用当时可交易的最高倍数ETF；蓝点跟随常态底层，旧持仓工具选择不再使用，请重新生成回测。';
-    if(migratedYellow)status.textContent='已将保存的黄点设置改为条件解锁：默认TDC＜60或QQQ距52周高点不超过3%；旧持续天数不再使用，请检查后生成回测。';
-    if(migratedBlueUnlock)status.textContent='黄点已默认启用“实心蓝点永久解锁”：解锁后仅新黄点才重新锁定。请重新生成回测应用新设置。';
-    if(migratedCreditStack)status.textContent='CCC见顶预警已启用与信用压力或高于200日线累乘；请检查乘数并重新生成回测。每日已登记策略保持原配置。';
-    if(migratedBearGate)status.textContent='原200日线清仓已改为拟合·进取熊市闸门：低于均线且均线较21日前下降时，常态多头受限，蓝点和 vix反转抄底仓位可执行。请重新生成回测。';
-    if(migratedMomentum)status.textContent='旧动量设置已选用综合方法，可切换选品方法后重新生成回测。';
-    form.addEventListener('input',dirty);form.addEventListener('change',dirty);
-    async function generate(settings,registered=false){
-      if(busy)return;
-      busy=true;button.disabled=true;form.setAttribute('aria-busy','true');status.classList.remove('error');status.textContent='正在读取每日行情并计算自定义回测…';
-      // Freeze the submitted settings while input loading or calculation is in progress.
-      const inputs=[...form.querySelectorAll('input,select,button')],previous=inputs.map(e=>e.disabled);inputs.forEach(e=>e.disabled=true);
+    async function generate(settings){
+      button.disabled=true;
+      status.classList.remove('error');
+      status.textContent='正在计算 Exeter 历史回测…';
       try{
         const [panel,rates,vixTermRelease,gfsiSignals,bbOas,revisionZero,breadthSignals]=await Promise.all([
           load(),
@@ -210,49 +58,30 @@
         await new Promise(resolve=>setTimeout(resolve,0));
         const result=C.run(source,{
           ...settings,
-          start:registered?settings.start:source.meta.start,
+          start:settings.start,
           end:source.meta.end
         });
-        lastResult=result;
         frozenInputs=C.extendInputs(panel,null,rates,vixTermRelease,settings,gfsiSignals,bbOas,revisionZero,breadthSignals);
-        let saved=true;
-        if(!registered)try{localStorage.setItem(STORAGE,JSON.stringify(result.config));}catch{saved=false;}
-        $('#custom-stale').hidden=true;
+        lastResult=result;
         $('#export-custom-settings').disabled=false;$('#export-custom-daily').disabled=false;
         const a=result.audit, signalRevision=source.meta.signalRevision;
         $('#custom-summary').hidden=false;
         $('#custom-summary').innerHTML=`<strong>${esc(result.config.name)}</strong><span>${result.range.start} — ${result.range.end} · ${a.days.toLocaleString()} 个交易日 · ${a.rebalanceDays} 次调仓</span>${signalRevision?`<p>最优拟合信号口径 ${esc(signalRevision)} · 历史行情截至 ${esc(source.meta.end)}</p>`:''}<p>${a.limitedDays?`${a.limitedDays} 日的目标受当时可交易工具及100%资金权重限制，已按实际可实现敞口计算。`:'全部目标均可按所选工具及抄底融资规则实现。'}${result.config.bearGateEnabled?` 熊市闸门·${esc(C.BEAR_GATE_METHODS[result.config.bearGateMethod??'ma200'].label)} 减仓状态 ${a.bearGateDays} 日，常态多头受限 ${a.bearGateAppliedDays} 日。`:''}${C.usesRevisionZero(result.config)?` 零点解除闸门 ${a.revZeroReleaseDays} 天。`:''}${result.config.drawdownGateEnabled?` 回撤闸触发状态 ${a.drawdownGateDays} 日，常态多头减半 ${a.drawdownGateAppliedDays} 日。`:''}${result.config.cccStressBlueLimitEnabled?` CCC压力位蓝点限制已启用（10日波动率、跟随当日默认标的），降低最终多头目标 ${a.cccStressBlueLimitDays} 日。`:''}${a.syntheticDays?` 含 ${a.syntheticDays} 日合成ETF持仓。`:' 未持有合成ETF。'}${a.financingDays?` 融资持仓 ${a.financingDays} 日，年利率固定5%，累计利息相当于初始资金的 ${(a.financingInterestPaid*100).toFixed(2)}%。`:''}</p>`;
-        status.textContent=`回测已生成，可在图右上角切换查看周期。${registered?'本次采用当前登记参数。':saved?'设置已保存在本浏览器。':'本浏览器无法保存设置，可下载设置备份。'}`;
-        onResult(result,C.readings(source,result.config),registered);
-        $('#history').scrollIntoView({behavior:'smooth',block:'start'});
-      }catch(e){status.textContent=(e.message||'回测未完成，请重试。')+(lastResult?' 本次未生成新回测，下方保留上次结果。':'');if(lastResult)$('#custom-stale').hidden=false;status.classList.add('error');if(registered)status.scrollIntoView({block:'center'});}
-      finally{inputs.forEach((e,i)=>e.disabled=previous[i]);busy=false;button.disabled=false;form.removeAttribute('aria-busy');syncRows();}
+        status.textContent='已按 Exeter 当前登记参数计算。';
+        onResult(result,C.readings(source,result.config));
+      }catch(error){
+        status.textContent=(error.message||'回测未完成，请重试。')+(lastResult?' 保留上次回测结果。':'');
+        status.classList.add('error');
+        throw error;
+      }finally{button.disabled=false;}
     }
-    form.addEventListener('submit',event=>{
-      event.preventDefault();
-      if(!busy&&form.reportValidity())generate(read());
-    });
-    form.addEventListener('registered-backtest',event=>generate(event.detail,true));
-    $('#reset-custom').addEventListener('click',()=>{write(C.defaults());dirty();});
-    $('#choose-custom-settings').addEventListener('click',()=>$('#import-custom-settings').click());
-    $('#import-custom-settings').addEventListener('change',async event=>{
-      const input=event.target,file=input.files[0];
-      if(!file)return;
-      try{
-        const settings=JSON.parse(await file.text());
-        write(C.validate(settings.config??settings));
-        dirty();
-        status.textContent='已导入设置。点击“生成回测”应用。';
-      }catch(error){status.textContent='设置导入失败。'+error.message;status.classList.add('error');}
-      finally{input.value='';}
-    });
     function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
     $('#export-custom-settings').addEventListener('click',()=>{
       if(!lastResult)return;
       const exportResult=lastResult.range.end>frozenInputs.meta.end
         ?C.run(frozenInputs,{...lastResult.config,end:frozenInputs.meta.end}):lastResult;
       const {config,metrics,range,audit}=exportResult;
-      download('自定义策略_设置.json',JSON.stringify({config,inputHash:audit.inputHash,metrics,range,audit},null,2),'application/json;charset=utf-8');
+      download('Exeter_设置.json',JSON.stringify({config,inputHash:audit.inputHash,metrics,range,audit},null,2),'application/json;charset=utf-8');
     });
     $('#export-custom-daily').addEventListener('click',()=>{
       if(!lastResult)return;
@@ -266,9 +95,9 @@
             yesNo(b.creditAboveRaw),yesNo(b.creditAbove),yesNo(b.aboveSkipped),yesNo(b.capReleased));
         }
       }
-      const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');download('自定义策略_每日回测.csv',csv,'text/csv;charset=utf-8');
+      const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');download('Exeter_每日回测.csv',csv,'text/csv;charset=utf-8');
     });
-    return{getResult:()=>lastResult};
+    return generate;
   }
   root.CustomControls=Object.freeze({attach});
 })(window);

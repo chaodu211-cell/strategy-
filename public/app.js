@@ -1,7 +1,7 @@
 'use strict';
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
-let DATA,researchVersion=null,researchExtension=null;
+let DATA,researchVersion=null;
 let RUNTIME = {mode:'sites'};
 let MONITOR = null;
 let initialized = false;
@@ -9,38 +9,43 @@ let refreshing = false;
 let lastSuccessMonitor = null;
 let HISTORY_DETAILS = null;
 let historyLoadState = 'idle';
-let DAILY_HISTORY=null,dailyHistoryState='idle',chartRange=null,chartRangeDates=[],rangeFrame=null;
-let customResult = null, customReadings = null, historySource = 'original';
+let chartRange=null,chartRangeDates=[],rangeFrame=null;
+let customResult=null,customReadings=null;
 let customExtension=null,latestVix=null,registeredStrategy=null,UPSTREAM=null;
-let customChartWindow = 'inSample';
+let customChartWindow='full';
+let generateBacktest,backtestRunning=false,backtestKey,liveChecked=false;
 const annotationFilters = new Set(ModelAnnotations.TYPES.map(t=>t.id));
-const strategyDetails = StrategyDetails.attach(s=>{
-  if(s.configSnapshot){
-    $('#custom-form').dispatchEvent(new CustomEvent('registered-backtest',{detail:s.configSnapshot}));
-  }else{
-    historySource='original';renderHistory();
-    $('#history').scrollIntoView({behavior:'smooth',block:'start'});
-  }
-});
-let selection = { family: 'simple', risk: 'balanced', window: 'inSample' };
-let allocationFamily = 'simple';
-const riskNames = {conservative:'稳健',balanced:'均衡',aggressive:'进取'};
-const riskDescriptions = {conservative:'控制敞口，优先防守',balanced:'参与增长，兼顾风险',aggressive:'放大参与，承受波动'};
+const strategyDetails=StrategyDetails.attach(showHistory);
+function showHistory(){
+  $('#history').scrollIntoView({behavior:'smooth',block:'start'});
+}
+document.addEventListener('exeter-history',showHistory);
+
+async function updateBacktest(force=false){
+  if(!generateBacktest||!registeredStrategy||!liveChecked||backtestRunning)return;
+  const key=JSON.stringify([registeredStrategy.configVersion,customExtension?.rows?.at(-1)?.date,
+    customExtension?.signalThrough,latestVix?.through]);
+  if(!force&&key===backtestKey)return;
+  backtestRunning=true;
+  backtestKey=key;
+  try{await generateBacktest(registeredStrategy.configSnapshot);}
+  catch{ /* The backtest controller displays the error and enables retry. */ }
+  finally{backtestRunning=false;}
+  // An update can arrive while the backtest is loading inputs.
+  updateBacktest();
+}
 const fmt = (n, digits = 1) => Number(n).toFixed(digits);
 const pct = (n, digits = 1) => `${fmt(n * 100, digits)}%`;
 const weight = (n) => pct(n, Math.abs(n * 100 - Math.round(n * 100)) < .001 ? 0 : 2);
 const escapeHTML = (str) => String(str).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const displayName = (s) => s.family === 'fitted' ? `拟合·${riskNames[s.risk]}` : s.name;
-const selected = () => DATA.strategies.find(s => s.family === selection.family && s.risk === selection.risk);
-const selectedAllocation = () => allocationFamily==='custom'?registeredAllocation():selected();
-const holdingText = (s) => s.holdings.length ? s.holdings.map(h => `${h.symbol} ${weight(h.weight)}`).join(' / ') : '无权益持仓';
 document.addEventListener('registered-strategy',event=>{
   registeredStrategy=event.detail;
   if(DATA){renderAllocation();renderUpstream();}
+  updateBacktest();
 });
 
 let LEDGER={};
-document.addEventListener('forward-ledger',e=>{LEDGER=e.detail||{};if(typeof DATA!=='undefined'&&DATA&&selectedAllocation())renderAllocation();});
+document.addEventListener('forward-ledger',e=>{LEDGER=e.detail||{};if(DATA)renderAllocation();});
 function heldCompare(current){
   const host=$('#held-compare');if(!host)return;
   const entry=LEDGER[current.id];
@@ -85,7 +90,6 @@ function registeredAllocation(){
 
 function init() {
   const {meta,models} = DATA;
-  $$('[data-signal-date]').forEach(el => el.textContent = meta.signalDate.replaceAll('-','.'));
   $('.signal-panel:first-child .signal-title .tag').textContent=models.fit.state==='未触发离场约束'?'择时许可':'离场约束';
   $('.signal-panel:last-child .signal-title .tag').textContent=models.credit.phase==='压力'?'信用压力':models.credit.phase;
   $('#fit-state-title').textContent = models.fit.state;
@@ -113,13 +117,10 @@ function init() {
   renderMonitor();
   if (initialized) return;
   initialized = true;
-  $('#refresh-live').addEventListener('click',()=>refreshLive());
-  $$('[data-family]').forEach(button=>button.addEventListener('click',()=>{
-    allocationFamily=button.dataset.family;
-    if(allocationFamily==='custom'){renderAllocation();return;}
-    selection.family=allocationFamily;historySource='original';render();
-  }));
-  $$('[data-window]').forEach(button=>button.addEventListener('click',()=>{selection.window=button.dataset.window;chartRange=null;renderHistory();}));
+  $('#refresh-live').addEventListener('click',()=>{
+    refreshLive();
+    document.dispatchEvent(new Event('exeter-refresh'));
+  });
   $$('[data-custom-chart-window]').forEach(button => button.addEventListener('click', () => {
     customChartWindow = button.dataset.customChartWindow;
     chartRange = null;
@@ -128,10 +129,17 @@ function init() {
   $('#download-snapshot').addEventListener('click', downloadSnapshot);
   $('#annotation-controls').addEventListener('change',event=>{const id=event.target.dataset.annotationFilter;if(!id)return;if(event.target.checked)annotationFilters.add(id);else annotationFilters.delete(id);renderHistory();});
   attachHistoryRangeControls();
-  CustomControls.attach((result,readings,registered)=>{chartRange=null;if(registered)customChartWindow='full';customResult=result;customReadings=readings;historySource='custom';$$('[data-history-source="custom"]').forEach(b=>b.disabled=false);renderHistory();},()=>({extension:customExtension,vix:latestVix}));
-  $$('[data-history-source]').forEach(button=>button.addEventListener('click',()=>{historySource=button.dataset.historySource;renderHistory();}));
-  $('#open-strategy-details').addEventListener('click',()=>strategyDetails.open(selectedAllocation(),'#open-strategy-details'));
-  render();
+  generateBacktest=CustomControls.attach((result,readings)=>{
+    if(customResult?.config.name!==result.config.name)chartRange=null;
+    customResult=result;
+    customReadings=readings;
+    renderHistory();
+  },()=>({extension:customExtension,vix:latestVix}));
+  $('#run-custom').addEventListener('click',()=>updateBacktest(true));
+  $('#open-strategy-details').addEventListener('click',()=>{
+    const current=registeredAllocation();
+    if(current)strategyDetails.open(current,'#open-strategy-details');
+  });
   const observer = new IntersectionObserver(entries=>{
     const active = entries.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top)[0];
     if(active) $$('.nav-link').forEach(a=>a.classList.toggle('active',a.getAttribute('href') === `#${active.target.id}`));
@@ -198,30 +206,19 @@ function render() {
   renderHistory();
 }
 
-function renderAllocation() {
-  $$('[data-family]').forEach(button=>{const active=button.dataset.family===allocationFamily;button.classList.toggle('active',active);button.setAttribute('aria-pressed',active);});
-  const current=selectedAllocation(),custom=allocationFamily==='custom';
-  const options=$('#risk-options');
-  options.dataset.strategyFamily=allocationFamily;
-  const choices=custom?(current?[current]:[]):DATA.strategies.filter(s=>s.family===selection.family);
-  options.innerHTML=choices.map(s=>{
-    const active=s.id===current.id,title=custom?s.name:riskNames[s.risk],description=custom?'':riskDescriptions[s.risk];
-    return `<button class="risk-option ${active?'active':''}" data-allocation-strategy="${s.id}" aria-haspopup="dialog" aria-controls="strategy-dialog" aria-pressed="${active}"><div><strong>${escapeHTML(title)} <small style="display:inline;margin-left:4px;font-weight:400">${s.baseExposure}× 常态</small></strong>${description?`<small>${description}</small>`:''}</div><span>当前 ${fmt(s.exposure,2)}×</span><span class="risk-more">查看策略 ↗</span></button>`;
-  }).join('');
-  if(!current)options.innerHTML=`<p class="forward-meta" role="status">${registeredStrategy?escapeHTML(registeredStrategy.name)+' · ':''}等待已核验的目标仓位</p>`;
-  $$('[data-allocation-strategy]').forEach(button=>button.addEventListener('click',()=>{
-    const s=choices.find(s=>s.id===button.dataset.allocationStrategy);
-    if(!custom){selection.risk=s.risk;historySource='original';render();}
-    strategyDetails.open(s,`[data-allocation-strategy="${s.id}"]`);
-  }));
+function renderAllocation(){
+  const current=registeredAllocation();
+  $('#allocation-status').hidden=!!current;
+  $('#allocation-status').textContent=registeredStrategy?'等待已核验的 Exeter 目标仓位':'正在读取 Exeter 目标持仓…';
   $('#open-strategy-details').disabled=!current;
+  $('#download-snapshot').disabled=!current;
   $('#allocation-grid').hidden=!current;
+  $$('[data-signal-date]').forEach(el=>el.textContent=current?.signalDate?.replaceAll('-','.')??'—');
   if(current)renderAllocationDetails(current);
-  renderHoldings(current);
 }
 
 function renderAllocationDetails(current) {
-  $('#allocation-title').textContent = displayName(current);
+  $('#allocation-title').textContent = current.name;
   $('#allocation-date').textContent = `信号日 ${current.signalDate || DATA.meta.signalDate} · ${current.liveStatus==='blocked'?'保留最后完整结果':'次日收盘成交'}`;
   const capped=current.allocationBreakdown?.steps?.some(x=>x.kind==='volatilityCap'),bottom=current.allocationBreakdown?.steps?.[0]?.kind==='target'&&current.allocationBreakdown.steps[0].value>current.baseExposure;
   if(current.configSnapshot&&(capped||bottom)){$('#position-status').textContent=(bottom?'抄底':'常态')+(capped?' · 压力封顶':'');$('#position-status').className='tag '+(capped?'amber':'green');}
@@ -232,31 +229,9 @@ function renderAllocationDetails(current) {
   const equity = Math.min(1,current.holdings.reduce((sum,h)=>sum+h.weight,0));
   $('#allocation-donut').style.background = `conic-gradient(var(--green) ${equity*100}%, var(--cash) ${equity*100}% 100%)`;
   $('#allocation-legend').innerHTML = current.holdings.map(h=>`<div class="allocation-item"><div class="allocation-item-top"><span><i></i>${h.symbol}</span><strong>${weight(h.weight)}</strong></div><p>${Math.abs(h.leverage)}倍${h.underlying==='SOXX'?'半导体':'纳指'}${h.leverage<0?'反向':''}工具 · 资金权重</p></div>`).join('')+`<div class="allocation-item cash"><div class="allocation-item-top"><span><i></i>${current.cash<0?'融资负债':'BIL'}</span><strong>${weight(Math.abs(current.cash))}</strong></div><p>${current.cash<0?'占净资产比例':'现金类工具 · 资金权重'}</p></div>`;
-  $('#exposure-formula').textContent = current.configSnapshot?current.formula:
-    current.holdings.length?`${holdingText(current)} × ${current.holdings[0].leverage} ≈ ${fmt(current.exposure,2)}倍`:'权益工具 0% → 底层敞口 0倍';
+  $('#exposure-formula').textContent=current.formula;
   heldCompare(current);
   renderReasons(current);
-}
-
-function renderHoldings(current){
-  const registered=registeredAllocation();
-  const strategies=registered?[...DATA.strategies,registered]:DATA.strategies;
-  $('#holdings-table').innerHTML = strategies.map(s=>{
-    const active=s.id===current?.id;
-    return `<tr tabindex="0" role="button" data-strategy="${s.id}" class="${active?'selected':''}" aria-haspopup="dialog" aria-controls="strategy-dialog" aria-label="查看${escapeHTML(displayName(s))}的具体策略、仓位与依据"><td>${escapeHTML(displayName(s))}${active?'<span class="row-arrow">↗</span>':''}</td><td>${holdingText(s)}</td><td>${s.cash<0?'融资 '+weight(-s.cash):weight(s.cash)}</td><td><strong>${fmt(s.exposure,2)}×</strong></td><td>${escapeHTML(s.signalDate || DATA.meta.signalDate)}</td><td>${escapeHTML(s.reasons.filter(r=>r.active&&r!==s.reasons[0]&&r.title).map(r=>r.title).join('、') || s.state)}</td></tr>`;
-  }).join('');
-  if(registeredStrategy&&!registered)$('#holdings-table').insertAdjacentHTML('beforeend',`<tr><td>${escapeHTML(registeredStrategy.name)}</td><td colspan="5">等待已核验的目标仓位</td></tr>`);
-  $$('[data-strategy]').forEach(row=>{
-    const activate=()=>{
-      const s=strategies.find(s=>s.id===row.dataset.strategy);
-      allocationFamily=s.configSnapshot?'custom':s.family;
-      if(s.configSnapshot)renderAllocation();
-      else{selection.family=s.family;selection.risk=s.risk;historySource='original';render();}
-      strategyDetails.open(s,`[data-strategy="${s.id}"]`);
-    };
-    row.addEventListener('click',activate);
-    row.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();activate();}});
-  });
 }
 
 const x2=n=>`${fmt(n,2).replace(/\.?0+$/,'')}×`;
@@ -325,25 +300,8 @@ function customReasons(s){
   html+=`<details class="all-rules"><summary>查看完整持仓依据（${reasons.length} 条） <span>＋</span></summary><div>${reasons.map(t=>`<p>${escapeHTML(t)}</p>`).join('')}</div></details>`;
   return html;
 }
-function originalReasons(s){
-  const base=s.reasons[0];
-  const timing=s.reasons.filter(r=>['红点窗口','黄点锁仓'].includes(r.title));
-  const timingActive=timing.some(r=>r.matched);
-  const creditReasons=s.reasons.filter(r=>r.active&&r!==base&&!['红点窗口','黄点锁仓'].includes(r.title));
-  const why=[timingActive?`最优拟合离场约束生效（${timing.filter(r=>r.matched).map(r=>r.title).join('、')}）`:'',
-    ...creditReasons.map(r=>r.title),!timingActive&&!creditReasons.length?'没有预警或风控生效，按常态持有':''].filter(Boolean).join('；');
-  let html=`<p class="position-summary">${holdingSentence(s)}<br>原因：${escapeHTML(why)}。${timingActive?'':'最优拟合当前不限制参与。'}</p>`;
-  const steps=[
-    {title:s.family==='simple'?`常态起点：纳指 ${x2(s.baseExposure)}`:`常态起点：动量选品后 ${x2(s.baseExposure)}`,detail:base.detail,cls:'',status:'基准'},
-    {title:timingActive?'最优拟合：离场约束生效':'最优拟合：允许参与',detail:timing.map(r=>r.detail).join(' '),cls:timingActive?'active':'muted',status:timingActive?'当前生效':'未限制'},
-    ...(creditReasons.length?creditReasons.map(r=>({title:r.title,detail:r.detail,cls:'active',status:'当前生效'})):[{title:'信用与其他风控：无额外限制',detail:'当前没有生效的风控乘数。',cls:'muted',status:'未限制'}])
-  ];
-  html+=steps.map(x=>reasonCard(x.title,x.status,x.detail,x.cls)).join('');
-  html+=`<details class="all-rules"><summary>查看全部 ${s.reasons.length} 项规则 <span>＋</span></summary><div>${s.reasons.map(r=>`<p><strong>${escapeHTML(r.title)}${r.active?' · 生效':''}</strong>${escapeHTML(r.detail)}</p>`).join('')}</div></details>`;
-  return html;
-}
 function renderReasons(s) {
-  $('#reason-list').innerHTML=s.configSnapshot?customReasons(s):originalReasons(s);
+  $('#reason-list').innerHTML=customReasons(s);
   $('#reason-result').textContent = `→  ${s.formula}`;
 }
 
@@ -363,18 +321,9 @@ function renderAnnotationControls(collection) {
     container.innerHTML=groups.map(([group,label])=>`<div class="annotation-filter-row" data-annotation-group="${group}"><span class="annotation-group-label">${label}</span><div>${ModelAnnotations.TYPES.filter(t=>t.group===group).map(t=>`<label class="annotation-filter" style="--annotation-color:${t.color}"><input type="checkbox" data-annotation-filter="${t.id}" checked><i aria-hidden="true">${icons[t.id]||'●'}</i><span>${escapeHTML(t.label)}</span><small data-annotation-count="${t.id}">—</small></label>`).join('')}</div></div>`).join('');
     container.dataset.ready='true';
   }
-  $('[data-annotation-group="gfsi"]').hidden=historySource!=='custom';
   $$('[data-annotation-filter]').forEach(input=>input.checked=annotationFilters.has(input.dataset.annotationFilter));
   $$('[data-annotation-count]').forEach(el=>{el.textContent=el.dataset.annotationCount==='gfsi'||HISTORY_DETAILS?.modelAnnotations?(collection.counts[el.dataset.annotationCount]||0):'—';});
   $('#annotation-status').textContent=HISTORY_DETAILS?.modelAnnotations?`本区间显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记、${collection.intervals.length} 段信用状态。`:'正在载入历史特殊点位…';
-}
-function loadDailyHistory(){
-  if(dailyHistoryState!=='idle')return;
-  dailyHistoryState='loading';
-  fetch('./history-daily.json'+(researchVersion?'?v='+encodeURIComponent(researchVersion):'')).then(r=>{if(!r.ok)throw new Error('日线净值读取失败');return r.json();}).then(d=>{
-    if(d.schemaVersion!==1||(researchVersion&&d.meta?.researchVersion!==researchVersion)||d.dates?.length<2||d.benchmark?.length!==d.dates.length||DATA.strategies.some(s=>d.strategies?.[s.id]?.length!==d.dates.length))throw new Error('日线净值格式无效');
-    DAILY_HISTORY=d;dailyHistoryState='ready';renderHistory();
-  }).catch(()=>{dailyHistoryState='error';renderHistory();});
 }
 function attachHistoryRangeControls(){
   const schedule=()=>{if(rangeFrame)return;rangeFrame=requestAnimationFrame(()=>{rangeFrame=null;renderHistory();});};
@@ -445,68 +394,13 @@ function renderDrawdownSummary(drawdowns,date,current){
   if(!drawdowns.length){el.innerHTML=latest+'<p>所选区间未出现净值回撤。</p>';return;}
   el.innerHTML=latest+`<strong class="drawdown-summary-title">区间回撤排名</strong><p class="drawdown-summary-note">底色覆盖峰值到谷底；回到前高前的下跌计为同一段。</p><ol class="drawdown-rank-list">${drawdowns.map((d,i)=>`<li class="history-dd--${i+1}"><span class="drawdown-rank-badge">第 ${i+1} 名</span><strong>${pct(d.value,2)}</strong><span class="drawdown-dates">${escapeHTML(d.peakDate)} → ${escapeHTML(d.troughDate)}</span><small>${d.recoveryDate?'修复 '+escapeHTML(d.recoveryDate):'区间内尚未修复'}</small></li>`).join('')}</ol>`;
 }
-function renderOriginalRange(current,detail){
-  const d=HistoryChart.extendDailyHistory(DAILY_HISTORY,detail,researchExtension,current.id);
-  detail=d.detail;
-  const end=d.dates.at(-1);
-  const presets=chartPresets(d.dates);
-  const range=currentChartRange(d.dates,'original',presets[selection.window]);
-  const baseEnd=DAILY_HISTORY.dates.at(-1);
-  $('#history-live-status').textContent=end>baseEnd
-    ?`行情截至 ${end} · 组合信号截至 ${d.signalThrough} · ${baseEnd} 后按已发布信号续算`
-    :`行情截至 ${baseEnd} · 等待日更续算`;
-  const a=chartRange.first,b=chartRange.last;
-  const strategy=d.dates.slice(a,b+1).map((date,i)=>({date,nav:d.nav[a+i]})),benchmark=d.dates.slice(a,b+1).map((date,i)=>({date,nav:d.benchmark[a+i]}));
-  const m=HistoryChart.summarize(strategy,detail.trades),bm=HistoryChart.summarize(benchmark);
-  syncChartPresets(d.dates,presets,range,'[data-window]','window');
-  $('#history-title').innerHTML=`${displayName(current)} <span>vs 持有 QQQ</span>`;
-  renderRangeMetrics(m,bm,`${m.rebalanceDays} 次调仓 · 所选区间`);
-  const annotations=HISTORY_DETAILS.modelAnnotations,collection=ModelAnnotations.collect(annotations,detail,range,annotationFilters);renderAnnotationControls(collection);
-  $('#chart-period').textContent=`${range.start} — ${range.end}`;renderDrawdownSummary(m.drawdowns,range.end,m.currentDrawdown);
-  drawChart(strategy,benchmark,detail,m.drawdowns,collection,annotations);
-}
-function renderHistory() {
-  const isCustom=historySource==='custom'&&customResult;
-  $$('[data-history-source]').forEach(b=>{b.classList.toggle('active',b.dataset.historySource===historySource);b.setAttribute('aria-pressed',b.dataset.historySource===historySource);});
-  $('#history-window-controls').hidden=!!isCustom;
-  $('#history-custom-window-controls').hidden=!isCustom;
-  $('#history-caveat-copy').textContent=isCustom?'自定义规则由你设定。反复根据历史结果调整参数可能过拟合；源模型设计也参考过历史，2007–16不能视作完全独立样本外。历史回测不保证未来表现。':'十年数据参与了参数选择，属于样本内；2007–16年的信号设计也参考了历史，只能视作半样本外。回撤预算是筛选条件，不能保证未来回撤上限。';
-  if(isCustom){renderCustomHistory();return;}
-  loadHistoryDetails();loadDailyHistory();
-  const current=selected(), key=DATA.windows[selection.window]?selection.window:'inSample';
-  if(DAILY_HISTORY&&HISTORY_DETAILS?.strategies[current.id]){renderOriginalRange(current,HISTORY_DETAILS.strategies[current.id]);return;}
-  for(const id of ['history-range-start','history-range-end','history-range-from','history-range-to'])$('#'+id).disabled=true;
-  $('#history-range-status').textContent=dailyHistoryState==='error'?'逐日净值加载失败，请刷新重试。':'正在加载完整逐日净值与持仓记录…';
-  $('#history-live-status').textContent='';
-  $$('[data-window]').forEach(button=>{button.disabled=!DATA.windows[button.dataset.window];const active=button.dataset.window===key;button.classList.toggle('active',active);button.setAttribute('aria-pressed',active);});
-  $('#history-title').innerHTML = `${displayName(current)} <span>vs 持有 QQQ</span>`;
-  const m=current.metrics[key],b=DATA.benchmark.metrics[key];
-  renderHistoryMetrics([
-    {label:'年化收益',value:pct(m.cagr),note:`QQQ ${pct(b.cagr)}`},
-    {label:'最大回撤',value:pct(m.mdd),note:`QQQ ${pct(b.mdd)}`},
-    topFiveDrawdownMetric(m,b),
-    {label:'夏普比率',value:fmt(m.sharpe,2),note:`QQQ ${fmt(b.sharpe,2)}`},
-    {label:'年换手率',value:`${fmt(m.turn_yr)}×`,note:key==='inSample'?'十年窗 · 样本内':'2007–16 · 半样本外'}
-  ]);
-  const range=DATA.windows[key];
-  $('#chart-period').textContent=`${range.start} — ${range.end}`;
-  const filter=history=>history.filter(p=>p.date>=range.start&&p.date<=range.end);
-  loadHistoryDetails();
-  const detail=HISTORY_DETAILS?.strategies[current.id];
-  const drawdown=detail?.windows[key];
-  const annotations=HISTORY_DETAILS?.modelAnnotations;
-  const collection=ModelAnnotations.collect(annotations,detail,range,annotationFilters);
-  const allMarks=ModelAnnotations.collect(annotations,detail,range,new Set(ModelAnnotations.TYPES.map(t=>t.id)));
-  renderAnnotationControls(collection);
-  const strategy=ModelAnnotations.addPoints(HistoryChart.mergeLandmarks(filter(current.history),drawdown),detail,allMarks.dates,false);
-  const benchmarkLandmarks=drawdown?{...drawdown,peakNav:detail.points[drawdown.peakDate].benchmarkNav,troughNav:detail.points[drawdown.troughDate].benchmarkNav}:null;
-  const benchmark=ModelAnnotations.addPoints(HistoryChart.mergeLandmarks(filter(DATA.benchmark.history),benchmarkLandmarks),detail,allMarks.dates,true);
-  $('#drawdown-summary').textContent=historyLoadState==='error'||dailyHistoryState==='error'?'逐日净值或持仓资料加载失败，刷新页面后可重试回撤排名。':'正在计算区间内前三大回撤…';
-  drawChart(strategy, benchmark,detail,[],collection,annotations);
+function renderHistory(){
+  if(customResult)renderCustomHistory();
 }
 
 function renderCustomHistory() {
   const result = customResult, detail = result.details;
+  $('#history-custom-window-controls').hidden=false;
   const dates=result.history.map(point=>point.date),windows=chartPresets(dates);
   if(customChartWindow==='outOfSample'&&dates.at(-1)<=windows.inSample.end)customChartWindow='inSample';
   const range=currentChartRange(dates,'custom',windows[customChartWindow]);
@@ -517,16 +411,16 @@ function renderCustomHistory() {
     :`行情截至 ${end} · 等待日更续算`;
   const strategy=result.history.slice(chartRange.first,chartRange.last+1),benchmark=result.benchmark.slice(chartRange.first,chartRange.last+1);
   const m=HistoryChart.summarize(strategy,detail.trades),b=HistoryChart.summarize(benchmark);
-  $('#history-title').innerHTML=`${escapeHTML(result.config.name)} <span>自定义 vs 持有 QQQ</span>`;
+  $('#history-title').innerHTML=`${escapeHTML(result.config.name)} <span>vs 持有 QQQ</span>`;
   renderRangeMetrics(m,b,`${m.rebalanceDays} 次实际调仓 · 所选区间`);
   $('#chart-period').textContent=`${range.start} — ${range.end}`;
   loadHistoryDetails();
   const sourceAnnotations=HISTORY_DETAILS?.modelAnnotations||{},blueUnlock=result.config.rules.find(r=>r.id==='yellow').unlock.blueEnabled;
-  const customDescriptions={yellow:'最优拟合趋势下跌预警；自定义黄点按已启用的TDC、价格修复或实心蓝点条件解锁，不按持续天数结束。',blue:blueUnlock?'最优拟合实心蓝点；本次设置启用永久解除黄点锁定，解锁与是否实际抄底分开判断。':'最优拟合实心蓝点；本次设置未启用蓝点解除黄点锁定，操作依本次设置。',blue_soft:'最优拟合空心蓝点；不触发实心蓝点永久解锁，仓位依本次设置。'};
+  const customDescriptions={yellow:'最优拟合趋势下跌预警；Exeter 黄点按已启用的TDC、价格修复或实心蓝点条件解锁，不按持续天数结束。',blue:blueUnlock?'最优拟合实心蓝点；本次设置启用永久解除黄点锁定，解锁与是否实际抄底分开判断。':'最优拟合实心蓝点；本次设置未启用蓝点解除黄点锁定，操作依本次设置。',blue_soft:'最优拟合空心蓝点；不触发实心蓝点永久解锁，仓位依本次设置。'};
   const gfsiEvents=result.gfsiDates.map(date=>({date,type:'gfsi',label:'GFSI',description:'GFSI 模型发布的底部信号。'}));
   const annotations={...sourceAnnotations,events:[...(sourceAnnotations.events||[]).map(e=>customDescriptions[e.type]?{...e,description:customDescriptions[e.type]}:e),...gfsiEvents],readings:customReadings};
   const collection=ModelAnnotations.collect(annotations,detail,range,annotationFilters);renderAnnotationControls(collection);
-  $('#annotation-status').textContent=`自定义回测选区显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记。`;
+  $('#annotation-status').textContent=`Exeter 回测选区显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记。`;
   renderDrawdownSummary(m.drawdowns,range.end,m.currentDrawdown);
   drawChart(strategy,benchmark,detail,m.drawdowns,collection,annotations,result.config);
 }
@@ -669,13 +563,14 @@ function drawChart(series,benchmark,details,drawdowns,collection,annotations,cus
 }
 
 function downloadSnapshot() {
-  if(!DATA)return;
+  const s=registeredAllocation();
+  if(!s)return;
   const rows=[['信号日','策略','ETF','目标资金权重','底层敞口倍数','原因']];
-  [...DATA.strategies,registeredAllocation()].filter(Boolean).forEach(s=>{[...s.holdings,{symbol:'BIL',weight:s.cash}].forEach(h=>rows.push([s.signalDate,displayName(s),h.symbol,pct(h.weight,4),s.exposure,s.summary]));});
+  [...s.holdings,{symbol:'BIL',weight:s.cash}].forEach(h=>rows.push([s.signalDate,s.name,h.symbol,pct(h.weight,4),s.exposure,s.summary]));
   const csv='\uFEFF'+rows.map(row=>row.map(cell=>'"'+String(cell).replaceAll('"','""')+'"').join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  const a=document.createElement('a');a.href=url;a.download=`双模型策略_目标持仓_${DATA.meta.signalDate}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
-  $('#toast').textContent='已导出六种策略的目标持仓与依据';$('#toast').hidden=false;setTimeout(()=>$('#toast').hidden=true,3000);
+  const a=document.createElement('a');a.href=url;a.download=`Exeter_目标持仓_${s.signalDate}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  $('#toast').textContent='已导出 Exeter 目标持仓与依据';$('#toast').hidden=false;setTimeout(()=>$('#toast').hidden=true,3000);
 }
 
 
@@ -716,27 +611,26 @@ async function refreshLive() {
     const response=await fetch(RUNTIME.mode==='github-pages'?(RUNTIME.liveURL||'./daily-live.json'):'./api/live',{cache:'no-store',signal:controller.signal});
     if(!response.ok)throw new Error(`HTTP ${response.status}`);
     const payload=await response.json();
-    if(!payload.data?.strategies?.length || !payload.monitor?.checkedAt)throw new Error('上游响应未通过结构校验');
+    if(!payload.data?.models || !payload.monitor?.checkedAt)throw new Error('上游响应未通过结构校验');
     if(researchVersion&&payload.data.meta?.researchVersion!==researchVersion)throw new Error('日更数据版本尚未同步');
     DATA=payload.data;MONITOR=payload.monitor;lastSuccessMonitor=MONITOR;
-    if(payload.researchHistory?.version===researchVersion)researchExtension=payload.researchHistory;
     customExtension=payload.customHistory??customExtension;
     latestVix=payload.vixTermRelease??latestVix;
     UPSTREAM=payload.upstream??UPSTREAM;
     $('#loading-error').hidden=true;
-    try{localStorage.setItem('dual-model-last-verified',JSON.stringify({schema:1,data:DATA,monitor:MONITOR,researchHistory:researchExtension}));}catch{}
+    try{localStorage.setItem('dual-model-last-verified',JSON.stringify({schema:1,data:DATA,monitor:MONITOR}));}catch{}
     init();
   } catch(error) {
     MONITOR={...(lastSuccessMonitor||MONITOR||{}),status:'error',checkedAt:new Date().toISOString(),warnings:[`本次仓库检查失败（${error.name==='AbortError'?'请求超时':error.message}）。保留最近完整结果；持仓日期不会前移。`]};
     renderMonitor();
-  } finally {clearTimeout(timeout);refreshing=false;renderMonitor();}
+  } finally {clearTimeout(timeout);refreshing=false;liveChecked=true;renderMonitor();updateBacktest();}
 }
 async function bootstrap() {
   try {
     try{RUNTIME=await fetch('./runtime-config.json').then(r=>r.json());}catch{}
     const response=await fetch('./data.json?v=20261111',{cache:'no-store'});if(!response.ok)throw new Error('研究数据读取失败');
     const base=await response.json();DATA=base;researchVersion=base.meta.researchVersion??null;
-    try{const saved=JSON.parse(localStorage.getItem('dual-model-last-verified'));if(saved?.schema===1 && saved.data?.meta?.signalDate>=base.meta.signalDate&&(!researchVersion||saved.data.meta.researchVersion===researchVersion)){DATA=saved.data;researchExtension=saved.researchHistory??null;lastSuccessMonitor=saved.monitor;MONITOR={...saved.monitor,status:'loading',warnings:['正在重新校验仓库，暂时显示此设备上次保存的结果。']};}}catch{}
+    try{const saved=JSON.parse(localStorage.getItem('dual-model-last-verified'));if(saved?.schema===1 && saved.data?.meta?.signalDate>=base.meta.signalDate&&(!researchVersion||saved.data.meta.researchVersion===researchVersion)){DATA=saved.data;lastSuccessMonitor=saved.monitor;MONITOR={...saved.monitor,status:'loading',warnings:['正在重新校验仓库，暂时显示此设备上次保存的结果。']};}}catch{}
     init();await refreshLive();
   }catch(error){
     const notice=$('#loading-error');
