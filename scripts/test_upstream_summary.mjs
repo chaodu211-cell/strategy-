@@ -33,4 +33,7 @@ const daily='date,gfsi,up,n,riskoff,mkt,pct3y\n'+dates.slice(-25).map((d,i)=>`${
 const signals=`date,kind,verdict,pct3y\n${dates[n-40]},顶部预警,误报,40\n${dates[n-10]},底部信号,待验证,81`;
 const g=gfsiSummary(daily,signals,{through:dates.at(-1),events:{[dates[n-10]]:true}},dates);
 assert.equal(g.pct3y,84);assert.equal(g.bottomAge,9);assert.equal(g.bottomActive,true);assert.equal(g.lastTop.date,dates[n-40]);
+const gr=gfsiSummary(daily,signals,{through:dates.at(-1),events:{[dates[n-10]]:true},restarts:{[dates[n-4]]:true}},dates);
+assert.equal(gr.lastBottom,dates[n-4],'红边重启窗口，视为最近底部');assert.equal(gr.bottomAge,3);assert.equal(gr.bottomRestart,true);assert.equal(gr.lastSignal,dates[n-10]);
+assert.equal(g.bottomRestart,false);
 console.log('upstream summary tests passed');
