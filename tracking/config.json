@@ -142,7 +142,8 @@
     "同一策略版本参数固定；历史净值只追加，不随上游模型回写而重算。",
     "Exeter 升级后接续原跟踪起点、收盘净值与持仓。样本外曲线按当前参数回算，后续调仓按新策略已观测的目标执行。",
     "自定义策略按本文件登记。历史回放按当前参数重算，后续每日跟踪接续该净值，旧版本归档。",
-    "Exeter-River 于 2026-12-22 登记，与 Exeter 并行跟踪。16 套参数在登记当天按已知历史抽取，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。"
+    "Exeter-River 于 2026-12-22 登记，与 Exeter 并行跟踪。16 套参数在登记当天按已知历史抽取，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
+    "Exeter-River 于 2026-12-22 改为仓位系数 0.85 重新登记（custom-exeter-river-85），原 0.75 版归档。16 套参数在登记当天按已知历史抽取，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。"
   ],
   "customId": "custom-exeter-15c",
   "customRegistration": {
@@ -157,7 +158,7 @@
   },
   "parallel": [
     {
-      "id": "custom-exeter-river",
+      "id": "custom-exeter-river-85",
       "custom": {
         "schemaVersion": 1,
         "name": "Exeter-River",
@@ -289,15 +290,16 @@
         "financingAnnualRate": 0.05,
         "ensemble": {
           "id": "river-16",
-          "scale": 0.75
+          "scale": 0.85
         }
       },
       "registration": {
-        "strategyId": "custom-exeter-river",
+        "strategyId": "custom-exeter-river-85",
+        "previousStrategyId": "custom-exeter-river",
         "name": "Exeter-River",
         "startDate": "2026-12-22",
-        "registeredAt": "2026-12-22T14:40:00Z",
-        "configVersion": "5a683257fde2ee91552d3f26c645ce1319a26061c82ae1253b9ee7a91eb856c0",
+        "registeredAt": "2026-12-22T15:39:43Z",
+        "configVersion": "f3c2a99d29d4ebfd77d7c87399ffe025ec19d2936fc4f5de1eee254331bc928e",
         "basedOn": "custom-exeter-15c"
       }
     }

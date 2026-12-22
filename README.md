@@ -57,17 +57,18 @@
 
 `tracking/state.json` 为连续账本与状态机；`tracking/evidence/` 留存每次成功计算的输入和源版本；`public/forward.json` 为页面曲线；`public/update-status.json` 为最近尝试状态。每个新点记录输入 SHA-256。原策略的历史研究以 2026-10-22 为衔接点，日更回测与每日跟踪按各自的信号时点计算。
 
-## Exeter-River（2026-12-22 登记）
+## Exeter-River（2026-12-22 登记，同日系数改为 0.85）
 
 Exeter 的稳健版，与 Exeter 并行跟踪，Exeter 本身不变。研究依据见 `docs/robustness-2026-12/optimize.md`。
 
-- **规则**：沿用 Exeter 登记配置。16 套信号参数（`public/river-sets.json`，23 个门槛）各算一个目标，等权平均后乘 0.75，其余持有 BIL。再平衡带 10 个百分点；任何一套新进入 GFSI 或 vix反转抄底时，次一收盘直接调到目标。
+- **规则**：沿用 Exeter 登记配置。16 套信号参数（`public/river-sets.json`，23 个门槛）各算一个目标，等权平均后乘 0.85，其余持有 BIL；最高 3.4 倍，即 TQQQ 113%，超过 100% 的部分融资。再平衡带 10 个百分点；任何一套新进入 GFSI 或 vix反转抄底时，次一收盘直接调到目标。
 - **信号**：`lib/river-signals.js` 用上游已发布的数据重算 16 套红、蓝、黄点、CCC、GFSI 和 vix反转。结果存 `public/river-signals.json`，日更只在末尾追加，已写入的日子不再改。VIX 期货价差（S41）先读 best-weights 的历史文件，之后按同一口径取 Cboe 官方结算价。
 - **起点**：样本外检验与 Exeter 一样以 2026-10-22 收盘为 1，账本首个记录也是 2026-12-15。16 套参数在登记当天才抽取，所以登记以前的净值都是回放，真正的样本外从登记后的首个收盘算起。
-- **回测**（2007-01-03 至 2026-12-21）：年化 62.9%，最大回撤 −31.4%，夏普 1.54。同期 Exeter 为 94.0%、−37.4%、1.58。
+- **回测**（2007-01-03 至 2026-12-21）：年化 71.7%，最大回撤 −35.3%，夏普 1.54。同期 Exeter 为 94.0%、−37.4%、1.58。
+- **版本**：当前 `custom-exeter-river-85`（×0.85）。最初登记的 `custom-exeter-river`（×0.75）已归档，它只有登记前的回放，没有真正的样本外记录。
 - **独立性**：River 的数据或计算出错只给出警告，不影响 Exeter 和原六套策略。
 
-登记由 `node scripts/register-river.mjs --at <UTC时间>` 完成，登记信息在 `tracking/registrations/custom-exeter-river.json`；检验为 `node scripts/test_river.mjs`。网页用 `?strategy=<策略ID>` 记住所选策略，随策略变化的说明文字集中在 `public/strategy-copy.js`。
+登记由 `node scripts/register-river.mjs --at <UTC时间>` 完成，登记信息在 `tracking/registrations/custom-exeter-river-85.json`；检验为 `node scripts/test_river.mjs`。网页用 `?strategy=<策略ID>` 记住所选策略，随策略变化的说明文字集中在 `public/strategy-copy.js`。
 
 ## 运行与部署
 

@@ -1,7 +1,8 @@
 // 把 Exeter-River 登记为与 Exeter 并行跟踪的策略。
 //   node scripts/register-river.mjs --at 2026-12-22T15:00:00Z [--dry-run]
 //
-// 配置 = Exeter 当前登记配置 + 16 套信号参数平均（public/river-sets.json）+ 仓位系数 0.75 + 再平衡带 10 个百分点。
+// 配置 = Exeter 当前登记配置 + 16 套信号参数平均（public/river-sets.json）+ 仓位系数 0.85 + 再平衡带 10 个百分点。
+// 替换 2026-12-22 登记的 ×0.75 版（custom-exeter-river）：旧版归档，净值点保留不动。
 // 起点与 Exeter 相同：样本外检验以 2026-10-22 = 1 续算；账本从 Exeter 回放起点那天的回测持仓接续，
 // 之后每个已记录收盘都用 Exeter 当时的行情证据和信号日重放。登记以前的点全部标为回放。
 import {readFile, writeFile, mkdir, readdir, rename} from 'node:fs/promises';
@@ -14,7 +15,7 @@ import {validationHistory} from '../lib/validation-history.js';
 import {riverSets, validateRiverAsset} from './river-signals.mjs';
 import '../public/custom-backtest.js';
 
-const C = globalThis.CustomBacktest, ID = 'custom-exeter-river', NAME = 'Exeter-River';
+const C = globalThis.CustomBacktest, ID = 'custom-exeter-river-85', REPLACES = 'custom-exeter-river', NAME = 'Exeter-River';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = async p => JSON.parse(await readFile(resolve(root, p), 'utf8'));
 const save = async (p, text) => {const full = resolve(root, p); await mkdir(dirname(full), {recursive: true}); await writeFile(full + '.tmp', text); await rename(full + '.tmp', full);};
@@ -26,7 +27,7 @@ const [config, previous, panel, live, rates, gfsi, bb, revision, breadth, river,
   'public/bb-oas.json', 'public/revision-zero.json', 'public/breadth-signals.json', 'public/river-signals.json', 'public/forward.json'].map(read));
 validateRiverAsset(river, await riverSets());
 const exeter = previous.strategies.find(s => s.id === config.customId && !s.archivedAt), start = exeter.replay?.start ?? exeter.points[0].date;
-const custom = {...structuredClone(config.custom), name: NAME, band: .1, ensemble: {id: river.id, scale: .75}};
+const custom = {...structuredClone(config.custom), name: NAME, band: .1, ensemble: {id: river.id, scale: .85}};
 
 // Site inputs, exactly as the browser and the validation series build them.
 const inputsFor = cfg => C.extendInputs(panel, live.customHistory, rates, live.vixTermRelease, cfg, gfsi, bb, revision, breadth, river);
@@ -43,7 +44,7 @@ const targetsFor = (cfg, version) => {
 const recorded = exeter.pending, check = targetsFor(config.custom, exeter.configVersion)(recorded.signalDate);
 if (Object.keys({...check.weights, ...recorded.weights}).some(s => Math.abs((check.weights[s] ?? 0) - (recorded.weights[s] ?? 0)) > 1e-9)) throw new Error('未能复现 Exeter 已登记的目标，停止登记。');
 
-const {state, config: next, audit} = registerParallelStrategy(previous, config, custom, {id: ID, startDate: at.slice(0, 10), registeredAt: at, basedOn: exeter.id});
+const {state, config: next, audit} = registerParallelStrategy(previous, config, custom, {id: ID, startDate: at.slice(0, 10), registeredAt: at, basedOn: exeter.id, replaces: REPLACES});
 const strategy = state.strategies.at(-1), targetAt = targetsFor(custom, strategy.configVersion);
 const source = inputsFor(custom), backtest = C.run(source, {...custom, end: source.meta.end});
 const {points} = backtest.details, base = points[panel.meta.end].nav, seed = points[start];
@@ -72,7 +73,7 @@ const signalDate = source.signalThrough ?? source.meta.end;
 const registered = queueTargets(state, {[ID]: targetAt(signalDate)}, at);
 registered.strategies.at(-1).pending.observedAt = at;
 
-next.notes = [...next.notes, 'Exeter-River 于 ' + at.slice(0, 10) + ' 登记，与 Exeter 并行跟踪。16 套参数在登记当天按已知历史抽取，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。'];
+next.notes = [...next.notes, 'Exeter-River 于 ' + at.slice(0, 10) + ' 改为仓位系数 0.85 重新登记（' + ID + '），原 0.75 版归档。16 套参数在登记当天按已知历史抽取，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。'];
 registered.configHash = audit.nextConfigHash = configDigest(next);
 Object.assign(audit, {replay: strategy.replay, seed: {date: start, nav: seed.nav / base, holdings: seed.holdings, cash: seed.cash}, setsSHA256: river.setsSHA256,
   signalThrough: river.through, signalSources: river.sources, inputHash: panel.meta.inputHash,
@@ -81,7 +82,7 @@ Object.assign(audit, {replay: strategy.replay, seed: {date: start, nav: seed.nav
 
 const [daily, details] = await Promise.all(['public/history-daily.json', 'public/history-positions.json'].map(read));
 const series = validationHistory(daily, details, live.researchHistory, panel, live.customHistory, rates, live.vixTermRelease, registered.strategies.at(-1), gfsi, bb, revision, breadth, river);
-const validation = {...forward.validation, strategies: {...forward.validation.strategies, [ID]: series.strategies[ID]},
+const validation = {...forward.validation, strategies: {...Object.fromEntries(Object.entries(forward.validation.strategies).filter(([k]) => k !== REPLACES)), [ID]: series.strategies[ID]},
   parallel: {[ID]: {customVersion: series.customVersion, customSignalThrough: series.customSignalThrough}}};
 const pick = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Number(v.toFixed(4))]));
 console.log(JSON.stringify({id: ID, registeredAt: at, cagr: backtest.metrics.cagr, mdd: backtest.metrics.mdd, sharpe: backtest.metrics.sharpe,

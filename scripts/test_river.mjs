@@ -49,7 +49,7 @@ assert.deepEqual(gfsiSeries([['2026-01-02', '80'], ['2026-01-05', ''], ['2026-01
   {dates: ['2026-01-02', '2026-01-06'], close: [1, 1], percentile: [80, 80]}, '剔除休市日，缺值沿用前值');
 
 // --- Averaging ---
-const exeter = config.custom, scale = .75, river = {...structuredClone(exeter), name: 'Exeter-River', band: .1, ensemble: {id: asset.id, scale}};
+const exeter = config.custom, scale = .85, river = {...structuredClone(exeter), name: 'Exeter-River', band: .1, ensemble: {id: asset.id, scale}};
 const inputs = cfg => C.extendInputs(panel, null, rates, live.vixTermRelease, cfg, gfsi, bb, revision, breadth, asset);
 const source = inputs(river), end = source.dates.length - 1;
 const valid = cfg => C.validate({...cfg, end: source.meta.end}, source);
@@ -75,7 +75,7 @@ const a = run(plain, exeter), b = run({...plain, ensembleMembers: same}, {...exe
 assert.equal(a.history.length, b.history.length);
 a.history.forEach((p, i) => assert.ok(Math.abs(p.nav / b.history[i].nav - 1) < 1e-9, '16 套相同时应与单套逐日一致 ' + p.date));
 const full = C.run(source, {...river, end: source.meta.end}).metrics;
-assert.ok(full.cagr > .6 && full.cagr < .68 && full.mdd > -.33 && full.mdd < -.3, JSON.stringify(full));
+assert.ok(full.cagr > .68 && full.cagr < .76 && full.mdd > -.37 && full.mdd < -.33, JSON.stringify(full));
 
 // --- Entry rule and ledger ---
 const none = {bottomEntries: Array(16).fill(null)}, one = {bottomEntries: ['gfsi 2026-01-02', ...Array(15).fill(null)]};
@@ -101,6 +101,16 @@ assert.equal(next.config.customId, config.customId);
 assert.equal(next.state.configHash, configDigest(next.config));
 assert.throws(() => registerParallelStrategy(next.state, next.config, river, options), /已登记/);
 assert.throws(() => registerParallelStrategy(state, config, river, {...options, startDate: '2026-12-01'}), /回填/);
+
+{
+  const id = 'custom-test-river-2', other = {...river, ensemble: {id: asset.id, scale: .5}}, swapped = registerParallelStrategy(next.state, next.config, other, {...options, id, replaces: options.id});
+  assert.deepEqual(swapped.config.parallel.filter(x => x.id.startsWith('custom-test')).map(x => x.id), [id], '新版替换旧版');
+  const old = swapped.state.strategies.find(s => s.id === options.id);
+  assert.equal(old.archivedAt, options.registeredAt);
+  assert.deepEqual(old.points, next.state.strategies.find(s => s.id === options.id).points, '旧版净值点不动');
+  assert.equal(swapped.state.strategies.find(s => s.id === config.customId).archivedAt, undefined);
+  assert.throws(() => registerParallelStrategy(next.state, next.config, other, {...options, id, replaces: 'custom-none'}), /未找到/);
+}
 
 // --- What is registered now ---
 const [ledger, forward] = await Promise.all(['tracking/state.json', 'public/forward.json'].map(read));
