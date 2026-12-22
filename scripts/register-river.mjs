@@ -83,7 +83,7 @@ Object.assign(audit, {replay: strategy.replay, seed: {date: start, nav: seed.nav
 const [daily, details] = await Promise.all(['public/history-daily.json', 'public/history-positions.json'].map(read));
 const series = validationHistory(daily, details, live.researchHistory, panel, live.customHistory, rates, live.vixTermRelease, registered.strategies.at(-1), gfsi, bb, revision, breadth, river);
 const validation = {...forward.validation, strategies: {...Object.fromEntries(Object.entries(forward.validation.strategies).filter(([k]) => k !== REPLACES)), [ID]: series.strategies[ID]},
-  parallel: {[ID]: {customVersion: series.customVersion, customSignalThrough: series.customSignalThrough}}};
+  parallel: {[ID]: {customVersion: series.customVersion, customSignalThrough: series.customSignalThrough, latestTarget: series.latestTarget}}};
 const pick = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Number(v.toFixed(4))]));
 console.log(JSON.stringify({id: ID, registeredAt: at, cagr: backtest.metrics.cagr, mdd: backtest.metrics.mdd, sharpe: backtest.metrics.sharpe,
   ledger: strategy.points.map(p => [p.date, p.signalDate, Number(p.nav.toFixed(5)), pick(p.weights), p.rebalanced]),

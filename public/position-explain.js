@@ -70,6 +70,18 @@
     if(!why.length)return `规则和目标与上次调仓后的目标（${ref.point.date}）相同，是价格波动引起的再平衡：${gapText||'资金权重偏离目标'}，超过再平衡带 ${bandText}，按原目标调回，敞口约 ${num(exA)}× → ${num(exB)}×。`;
     return `与上次调仓后的目标（${ref.point.date}，信号日 ${ref.point.signalDate}）相比：${why.join('；')}。${gapText?gapText+'，':'资金权重偏离'}超过再平衡带 ${bandText}，收盘调仓，敞口约 ${num(exA)}× → ${num(exB)}×。`;
   }
+  // 多套平均的变动：先写平均值，再逐条写是什么让哪几套变了；最后是为什么在这一天成交。
+  function ensembleChange(point,ref,{band,previous}){
+    const S=root.StrategyCopy,c=S.causes(ref.point.ensemble,point.ensemble);
+    if(!c?.list.length)return null;
+    const pre=preTrade(point,previous),exA=exposure(pre?pre.weights:ref.point.weights).value,exB=exposure(point.weights).value,scale=point.ensemble.scale;
+    const asset=c.asset?c.asset+'。':'';
+    const sets=list=>`第 ${list.join('、')} 套`;
+    const direct=c.list.some(x=>!x.sign)||(pre&&Math.abs(pre.gap)<=band+1e-12);
+    return `<p>与上次调仓的目标（信号日 ${esc(ref.point.signalDate)}）相比，16 套平均 <b>${num(c.before)}× → ${num(c.after)}×</b>，乘 ${num(scale)} 后目标 ${num(c.before*scale)}× → ${num(c.after*scale)}×。${esc(asset)}</p>`+
+      `<ol class="px-causes">${c.list.map(x=>`<li>${esc(S.causeText(x))}。<small>${esc(sets(x.members))}</small></li>`).join('')}</ol>`+
+      `<p class="px-meta">CCC 分位等读数按上游现用口径；各套的门槛和窗口不同，所以不会同时越线。${c.same.length?`${c.same.length} 套目标没变（${esc(sets(c.same))}）。`:''}${pre?`调仓前 ${esc(pre.symbol)} 约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}%，`:''}${direct?'有套数新进入抄底，不看再平衡带直接调仓':`偏离超过再平衡带 ${num(band*100)} 个百分点，收盘调仓`}，敞口约 ${num(exA)}× → ${num(exB)}×。</p>`;
+  }
   // 自定义策略（Exeter）：识别获胜规则、压力封顶及其他规则的当前状态。
   function custom(point,config){
     const reasons=point.reasons||[],find=pre=>reasons.find(t=>t.startsWith(pre));
@@ -149,7 +161,7 @@
       :`目标 ${num(target)}×，实际 ${num(x.value)}×，资金权重偏离未超过 ${num(band*100)} 个百分点的再平衡带，所以没有调仓。`)
       +(lastTradePoint?`实际持仓来自 ${lastTradePoint.date} 的调仓（${weightText(lastTradePoint.weights)}），之后随价格漂移。`:''):'';
     let html=`<div class="px-summary"><p>${drifting?'目标':'持有'} ${drifting?`<b>${num(target)}× ${x.underlying}</b>底层敞口，实际持有 <b>${esc(weightText(point.weights))}</b>（约 ${num(x.value)}×）。`:`<b>${esc(weightText(point.weights))}</b>，约 <b>${num(x.value)}× ${x.underlying}</b>底层敞口。`}</p>${drift?`<p class="px-meta">${esc(drift)}</p>`:''}<p>仓位来由：${esc(reason)}。</p><p class="px-meta">${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${esc(traded)}</p></div>`;
-    if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p></div>`;
+    if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>◇ 仓位变动原因</b>${(point.ensemble&&ensembleChange(point,lastTrade,{band,previous}))||`<p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p>`}</div>`;
     else if(point.rebalanced)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>样本外区间的首次调仓：按信号日 ${esc(point.signalDate)} 的目标建立仓位。</p></div>`;
     if(parts.nodes.length>1)html+=chain(drifting?[...parts.nodes.slice(0,-1),{...parts.nodes.at(-1),label:'目标 · '+parts.nodes.at(-1).label},{label:'实际持仓',value:num(x.value)+'×',held:true}]:parts.nodes);
     html+=group(point.ensemble?'16 套各自的结果':'决定仓位的规则',parts.used)+group('同时生效但未采用',parts.skipped);
@@ -158,6 +170,8 @@
     return html;
   }
   function shortReason(point,ref,opts){
+    const brief=point.ensemble&&root.StrategyCopy.change(ref.point.ensemble,point.ensemble,3);
+    if(brief)return brief;
     const full=changeReason(point,ref,opts),pre=preTrade(point,opts.previous),band=num(opts.band*100);
     if(full.startsWith('规则和目标与上次调仓后的目标'))return pre?`价格波动再平衡：当日 ${pre.symbol} 约 ${pre.ret>=0?'+':''}${(pre.ret*100).toFixed(1)}%，权重漂移到约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，偏离目标 ${Math.abs(pre.gap*100).toFixed(1)} 个百分点（再平衡带 ${band}）`:`价格波动再平衡（偏离超过 ${band} 个百分点）`;
     return full.replace(/^与上次调仓后的目标（[^）]*）相比：/,'').replace(/。(调仓前|资金权重偏离)[^]*$/,'');

@@ -155,6 +155,22 @@
     });
     return {...data,ensembleMembers};
   }
+  // What decided each member's target, compact, so two days can be compared set by set (StrategyCopy.causes).
+  // rule/date: winning rule and its signal day; gate: multiplier when applied; cap: volatility cap when applied.
+  function memberFacts(x){
+    const c=x.cccStressBlueLimit,g=x.bearGate,y=x.yellowLock;
+    return {x:x.exposure,rule:x.winner,...(x.winnerDate?{date:x.winnerDate}:{}),active:x.activeRules,
+      ...(g?.applied?{gate:g.multiplier}:{}),...(c?.applied?{cap:c.gfsiAbove?'above':'stress'}:{}),...(c?.released?{released:true}:{}),
+      ...(x.limited?{limit:c?.originalExposure??x.exposure}:{}),...(x.blueLadder?.selected?{blue:x.blueLadder.count}:{}),...(x.creditStack?.selected?{stack:x.creditStack.creditRule}:{}),
+      ...(y?.releaseReason?{unlock:[y.releaseDate,y.releaseReason]}:{})};
+  }
+  // Readings every member shares on this signal day. Percentile and 200-day line are the upstream's own definition.
+  function sharedFacts(data,t,x){
+    const r=data.readings?.[t],c=x.cccStressBlueLimit,g=x.bearGate,round=v=>Number.isFinite(v)?Number(v.toFixed(4)):null;
+    return {asset:x.selection,vol:round(c?.volatility),cap:round(c?.cap),aboveMa10:c?.qqqAboveMa10??null,spread:round(r?.[2]),ma200:round(r?.[3]),percentile:round(r?.[4]),
+      ...(x.bb?{bb:round(x.bb.value),bbMa10:round(x.bb.ma10),bbFalling:x.bb.falling,bbConfirmed:x.bb.confirmed}:{}),
+      ...(g?{gate:round(g.multiplier),gateOff:!!g.revZeroOff,...(g.families?{votes:Object.fromEntries(Object.entries(g.families).map(([k,f])=>[k,f.bullish+'/'+f.total]))}:{})}:{})};
+  }
   function averageTarget(data,cfg,t,list){
     const {scale}=cfg.ensemble,bil=data.symbols.findIndex(s=>s.symbol==='BIL'),n=list.length;
     const weights=data.symbols.map((_,j)=>j===bil?0:scale*sum(list.map(x=>x.weights[j]))/n);
@@ -177,7 +193,7 @@
       state:`16 套平均 ${x2(mean)}，乘 ${scale}`,reasons,limited:list.some(x=>x.limited),synthetic:list.some(x=>x.synthetic),
       vixReversalSignalDate:null,gfsiSignalDate:null,
       bottomEntries:list.map(x=>x.vixReversalSignalDate?'vix '+x.vixReversalSignalDate:x.gfsiSignalDate?'gfsi '+x.gfsiSignalDate:null),
-      ensemble:{scale,mean,count:n,groups}};
+      ensemble:{scale,mean,count:n,groups,members:list.map(memberFacts),shared:sharedFacts(data,t,first)}};
   }
   // Targets for rows 0..end. Rule state is carried from the first row, one memory per member.
   function targetSeries(data,cfg,end,explainLast=false){
@@ -598,7 +614,7 @@
       }));
       allocationBreakdown={baseExposure:cfg.baseExposure,steps,skipped};
     }
-    return{weights,exposure,...(bb?{bb}:{}),vixReversalSignalDate,gfsiSignalDate,drawdownGate,desired:requested,selection,momentum,blueLadder,blueComparison,creditStack,bearGate,cccStressBlueLimit,yellowLock,winner:winner?.id||null,activeRules:active.map(rule=>rule.id),state,reasons,limited,synthetic:!!tool?.synthetic,...(warningExit?{warningExit}:{}),...(allocationBreakdown?{allocationBreakdown}:{})};
+    return{weights,exposure,...(bb?{bb}:{}),vixReversalSignalDate,gfsiSignalDate,drawdownGate,desired:requested,selection,momentum,blueLadder,blueComparison,creditStack,bearGate,cccStressBlueLimit,yellowLock,winner:winner?.id||null,winnerDate:winner&&!winner.state&&winner.id!=='yellow'?data.dates[winner.sourceIndex]:winner?.id==='yellow'?yellowLock.triggerDate:null,activeRules:active.map(rule=>rule.id),state,reasons,limited,synthetic:!!tool?.synthetic,...(warningExit?{warningExit}:{}),...(allocationBreakdown?{allocationBreakdown}:{})};
   }
   function publishedTarget(data,t,target,configVersion){
     const {selection,state,reasons,allocationBreakdown,vixReversalSignalDate,gfsiSignalDate,ensemble,bottomEntries}=target;
@@ -900,7 +916,7 @@
     }
     const metrics=stats(history,turnover),benchmarkMetrics=stats(benchmark,turnover.map(()=>0));
     return{config:cfg,range:{start:data.dates[start],end:data.dates[end]},history,benchmark,metrics,benchmarkMetrics,gfsiDates:hasGfsiCoverage(data.gfsiSignals,cfg.start)
-      ?data.dates.slice(start,end+1).filter(date=>Object.hasOwn(data.gfsiSignals.events,date)):[],details:{points,trades},audit:{inputHash:data.meta.inputHash,...(usesBb(cfg)?{bbCSVHash:data.bbCSVHash}:{}),...(usesGfsi(cfg)?{gfsiSignalDates:Object.keys(data.gfsiSignals.events).filter(date=>date<=cfg.end).sort()}:{}),...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),...(usesRevisionZero(cfg)?{revisionZero:data.revisionZeroSource}:{}),days:history.length,bearGateDays,bearGateAppliedDays,revZeroReleaseDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
+      ?data.dates.slice(start,end+1).filter(date=>Object.hasOwn(data.gfsiSignals.events,date)):[],details:{points,trades},...(cfg.ensemble?{latestTarget:{signalDate:data.dates[targets.length-1],ensemble:targets.at(-1).ensemble}}:{}),audit:{inputHash:data.meta.inputHash,...(usesBb(cfg)?{bbCSVHash:data.bbCSVHash}:{}),...(usesGfsi(cfg)?{gfsiSignalDates:Object.keys(data.gfsiSignals.events).filter(date=>date<=cfg.end).sort()}:{}),...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),...(usesRevisionZero(cfg)?{revisionZero:data.revisionZeroSource}:{}),days:history.length,bearGateDays,bearGateAppliedDays,revZeroReleaseDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
   }
   function readings(data,cfg={}){return Object.fromEntries(data.dates.flatMap((d,i)=>{const v=data.readings[i],mask=data.signals[i];return v?[[d,{temperature:v[0],tdc:v[1],creditSpread:v[2],creditMA200:v[3],creditPercentile:v[4],creditSourceDate:v[5],creditStress:!!(mask&(1<<7)),creditAbove:!!(effectiveMask(data,cfg,i)&ABOVE_MASK),...(usesBb(cfg)?{creditAboveRaw:!!(mask&ABOVE_MASK),bb:data.bbReadings[i]}:{})}]]:[];}));}
   root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,MOMENTUM_VOTE_LOOKBACKS,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,usesGfsi,hasGfsiCoverage,usesBreadth,hasBreadthCoverage,usesBb,withBbInputs,bbReason,usesRevisionZero,revisionZeroEvents,withRevisionZeroInputs,revisionZeroReason,isBottomRule,usesEnsemble,hasEnsembleCoverage,withEnsembleInputs,entersBottom,resolveTarget,targetSeries,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});

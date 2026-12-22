@@ -106,3 +106,5 @@
 .river-sets table{width:100%;border-collapse:collapse;font-size:13px}.river-sets th,.river-sets td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}.river-sets thead th{font-weight:500;color:var(--muted)}
 [data-strategy-name]{color:inherit!important;font:inherit!important;margin:0!important}.river-sets{margin:12px 0 0}.river-sets tbody td{font-weight:400;color:var(--text);font-size:13px}.forward-trades td:last-child{white-space:normal;min-width:280px;line-height:1.7}
 .table-scroll,.custom-rule-scroll{position:relative}
+
+.px-causes{margin:8px 0;padding-left:1.4em}.px-causes li{margin:6px 0;line-height:1.65;overflow-wrap:anywhere}.px-causes small{color:#76827d}

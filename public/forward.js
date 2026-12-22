@@ -95,7 +95,11 @@
     strategy=current;
     series=points;
     const status=payload.status||{},okay=status.status==='ok';
-    document.dispatchEvent(new CustomEvent('registered-strategy',{detail:strategy}));
+    // The recomputed target of the same signal day carries each set's reasons; older ledger targets do not.
+    const latest=replay?.length?version.latestTarget:null,pending=strategy.pending;
+    const explained=pending?.ensemble&&!pending.ensemble.members&&latest?.signalDate===pending.signalDate&&Math.abs(latest.ensemble.mean-pending.ensemble.mean)<1e-9
+      ?{...pending,ensemble:latest.ensemble}:pending;
+    document.dispatchEvent(new CustomEvent('registered-strategy',{detail:{...strategy,pending:explained,traded:refBefore(series,series.length,true)?.point??null}}));
     const ledger=observed.length?{[strategy.id]:{point:observed.at(-1),band:strategy.configSnapshot.band??0.05}}:{};
     document.dispatchEvent(new CustomEvent('forward-ledger',{detail:ledger}));
     $('#forward-status').textContent=status.message||'等待首次更新';

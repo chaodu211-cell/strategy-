@@ -131,8 +131,8 @@
   }
   function customTransitions(previous, detail, config) {
     if(detail.ensemble){
-      const change=root.StrategyCopy.change(previous.ensemble,detail.ensemble);
-      return change?[change+'。']:[];
+      const c=root.StrategyCopy.causes(previous.ensemble,detail.ensemble),num=root.StrategyCopy.num;
+      return c?.asset||c?.list.length?[...(c.asset?[c.asset+'。']:[]),`16 套平均 ${num(c.before)}× → ${num(c.after)}×。`,...c.list.map(x=>root.StrategyCopy.causeText(x)+'。')]:[];
     }
     const reasons=[],oldRule=previous.winningRule;
     const oldRuleWasUsed=previous.creditStack?.selected||previous.state?.split(' · ')[0]===customRuleLabels[oldRule];
@@ -192,6 +192,17 @@
     return originalRuleExits.flatMap(([pattern,reason])=>
       previous.reasons.some(text=>pattern.test(text))&&!detail.reasons.some(text=>pattern.test(text))?[reason]:[]);
   }
+  // An averaged target often moves a little without trading, so its trades are explained against the last traded
+  // target. A trade counts as pure drift only when no member has changed since then.
+  function averagedChange(change,detail,points){
+    if(!change||!detail?.ensemble)return change;
+    const dates=Object.keys(points),at=dates.indexOf(change.trade.date);
+    let k=at-1;while(k>0&&!points[dates[k]].rebalanced)k--;
+    const previous=points[dates[k]]??change.previous;
+    if(!previous?.ensemble)return change;
+    const causes=root.StrategyCopy.causes(previous.ensemble,detail.ensemble),moved=causes.list.length>0||!!causes.asset;
+    return {previous,trade:{...change.trade,rebalanceOnly:!moved,reason:moved?'target_update':'rebalancing_band'}};
+  }
   function positionChangeReasons(detail, config, {trade,previous}) {
     if(trade.rebalanceOnly||trade.reason==='rebalancing_band'){
       const band=Number(((trade.band??detail.band??.05)*100).toFixed(4));
@@ -248,5 +259,5 @@
     html += `<p class="hover-note">${detail.rebalanced ? '当日收盘已按前一交易日信号再平衡。' : `未触发${band}个百分点再平衡带，权重可能随价格浮动。`}<br>回测模拟持仓，非账户实盘持仓。</p>`;
     return html;
   }
-  root.HistoryChart = Object.freeze({nearestIndex, mergeLandmarks, tooltipHTML,rangeIndices,summarize,rankDrawdowns,extendDailyHistory,customReasons});
+  root.HistoryChart = Object.freeze({nearestIndex, mergeLandmarks, tooltipHTML,rangeIndices,summarize,rankDrawdowns,extendDailyHistory,customReasons,averagedChange});
 })(window);

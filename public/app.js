@@ -107,7 +107,7 @@ function registeredAllocation(){
   const terms=holdings.map(h=>`${h.symbol} ${weight(h.weight)} × ${h.leverage}`).join(' + ');
   return {id,name,configSnapshot,holdings,cash,exposure,baseExposure:configSnapshot.baseExposure,
     selection:pending.selection,signalDate:pending.signalDate,state:pending.state,
-    summary:pending.state,allocationBreakdown:pending.allocationBreakdown,ensemble:pending.ensemble,
+    summary:pending.state,allocationBreakdown:pending.allocationBreakdown,ensemble:pending.ensemble,traded:registeredStrategy.traded,
     formula:terms?`${terms} ≈ ${fmt(exposure,2)} 倍底层敞口`:'权益工具 0% → 底层敞口 0倍',
     reasons:(pending.reasons??[]).map(detail=>({title:'',detail,active:true}))};
 }
@@ -338,6 +338,12 @@ function ensembleReasons(s){
   const {mean,scale,count}=s.ensemble,rows=StrategyCopy.groupRows(s.ensemble);
   let html=`<p class="position-summary">${holdingSentence(s)}<br>原因：${count} 套信号参数的目标平均 ${x2(mean)}，再乘 ${x2(scale).replace('×','')}。</p>`;
   html+=chainMarkup(mean,`${count} 套平均`,[{label:`仓位系数 × ${x2(scale).replace('×','')}`,value:x2(s.exposure)}]);
+  // 和上次真正调仓的目标比，说明是什么让哪几套变了。
+  const moved=s.traded?.ensemble&&s.traded.signalDate<s.signalDate?StrategyCopy.causes(s.traded.ensemble,s.ensemble):null;
+  if(moved){
+    html+=`<p class="reason-group-title">与上次调仓的目标（信号日 ${escapeHTML(s.traded.signalDate)}）相比</p>`;
+    html+=moved.list.length?`<p>16 套平均 <b>${x2(moved.before)} → ${x2(moved.after)}</b></p><ol class="px-causes">${moved.list.map(c=>`<li>${escapeHTML(StrategyCopy.causeText(c))}。<small>第 ${c.members.join('、')} 套</small></li>`).join('')}</ol>`:'<p>16 套的目标都没有变。</p>';
+  }
   html+=`<p class="reason-group-title">${count} 套各自的结果</p>`;
   html+=rows.map(r=>reasonCard(`${r.count} 套 ${r.exposure}`,`占 ${r.count}/${count}`,`${r.state}。第 ${r.members} 套。`,r.exposure==='0×'?'muted':'active')).join('');
   const context=[];
@@ -580,7 +586,7 @@ function drawChart(series,benchmark,details,drawdowns,collection,annotations,cus
     $('#hover-dot').setAttribute('cx',x(p.date));$('#hover-dot').setAttribute('cy',y(p.value));$('#hover-dot').setAttribute('visibility','visible');
     if(index!==activeIndex||tooltip.hidden){
       const trade=entry?.executions[0];
-      const change=trade?{trade,previous:detail?.previousTarget??details?.points[trade.signalDate]}:null;
+      const change=trade?HistoryChart.averagedChange({trade,previous:detail?.previousTarget??details?.points[trade.signalDate]},detail,details?.points??{}):null;
       const annotationsHTML=ModelAnnotations.tooltipHTML(p.date,collection,annotations?.readings?.[p.date]);
       tooltip.innerHTML='<div class="tooltip-pin-bar"><span>点击图中点位固定详情，可滚动阅读</span><button type="button" data-close-chart-detail aria-label="关闭历史详情">×</button></div>'+HistoryChart.tooltipHTML(p,b.value,detail,drawdowns,historyLoadState,annotationsHTML,customConfig,change);
       tooltip.scrollTop=0;

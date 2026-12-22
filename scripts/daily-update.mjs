@@ -249,7 +249,7 @@ if(researchHistory&&registration){
       try{
         const extra=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,entry,gfsiSignals,bbOas,revisionZero,breadthSignals,riverSignals);
         updated.strategies[id]=extra.strategies[id];
-        parallelVersions[id]={customVersion:extra.customVersion,customSignalThrough:extra.customSignalThrough};
+        parallelVersions[id]={customVersion:extra.customVersion,customSignalThrough:extra.customSignalThrough,latestTarget:extra.latestTarget};
       }catch(error){
         status.warnings.push(custom.name+' 样本外检验续算：'+error.message);
         if(status.status==='ok')status.status='degraded';

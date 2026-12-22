@@ -77,6 +77,24 @@ a.history.forEach((p, i) => assert.ok(Math.abs(p.nav / b.history[i].nav - 1) < 1
 const full = C.run(source, {...river, end: source.meta.end}).metrics;
 assert.ok(full.cagr > .68 && full.cagr < .76 && full.mdd > -.37 && full.mdd < -.33, JSON.stringify(full));
 
+// --- Why the sets moved ---
+{
+  const S = globalThis.StrategyCopy, points = Object.values(C.run(source, {...river, end: source.meta.end}).details.points);
+  let last = points[0], trades = 0;
+  for (const p of points.slice(1)) {
+    if (!p.rebalanced) continue;
+    const c = S.causes(last.ensemble, p.ensemble), sets = c.list.flatMap(x => x.members).concat(c.same);
+    assert.deepEqual(sets.sort((x, y) => x - y), Array.from({length: 16}, (_, i) => i + 1), '每套恰好归入一条');
+    assert.ok(Math.abs(c.list.reduce((s, x) => s + x.effect, 0) - (c.after - c.before)) < 1e-9, '各条影响之和等于平均值的变化');
+    for (const x of c.list) assert.ok(x.text && !/的目标调整|undefined|NaN|null/.test(x.text), p.signalDate + ' 未说明原因：' + x.text);
+    // Ledger points recorded before per-set facts existed are explained from their states alone.
+    const bare = e => {const {members, shared, ...rest} = e; return rest;}, old = S.causes(bare(last.ensemble), bare(p.ensemble));
+    assert.ok(old.list.every(x => !/undefined|NaN|null/.test(x.text)), p.signalDate);
+    last = p; trades++;
+  }
+  assert.ok(trades > 400);
+}
+
 // --- Entry rule and ledger ---
 const none = {bottomEntries: Array(16).fill(null)}, one = {bottomEntries: ['gfsi 2026-01-02', ...Array(15).fill(null)]};
 assert.equal(C.entersBottom(one, none), true);
