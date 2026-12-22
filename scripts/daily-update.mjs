@@ -13,6 +13,7 @@ import {refreshBbOas,validateBbAsset} from './bb-oas.mjs';
 import {previousReportFriday,refreshRevisionZero,validateRevisionZeroAsset} from './revision-zero.mjs';
 import {extendResearchHistory,portfolioTarget} from '../lib/research-history.js';
 import {customHistory,customMarketInput,customSignalInput,registeredBbInputs,validationHistory} from '../lib/validation-history.js';
+import {riverSets,refreshRiver,saveRiver,validateRiverAsset} from './river-signals.mjs';
 import '../public/custom-backtest.js';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),C=globalThis.CustomBacktest;
 const read=async p=>JSON.parse(await readFile(resolve(root,p),'utf8'));
@@ -36,6 +37,9 @@ const bbPath='public/bb-oas.json';
 let bbOas=await read(bbPath).then(validateBbAsset).catch(()=>null);
 const revisionZeroPath='public/revision-zero.json';
 let revisionZero=await read(revisionZeroPath).then(validateRevisionZeroAsset).catch(()=>null);
+// Exeter-River 的 16 套信号，只追加（scripts/river-signals.mjs）。
+let riverSignals=await Promise.all([read('public/river-signals.json'),riverSets()]).then(([asset,sets])=>validateRiverAsset(asset,sets)).catch(()=>null);
+const parallel=config.parallel??[],customs=[config.custom,...parallel.map(x=>x.custom)],anyUses=uses=>customs.some(uses);
 const version=seed.researchVersion;
 const sameRelease=prior?.data?.meta?.researchVersion===version;
 try{
@@ -70,27 +74,41 @@ try{
   if(C.hasGfsiCoverage(gfsiUpdate,gfsiSignals?.through??'2000-01-01')){
     if(gfsiUpdate.sourceRevision!==gfsiSignals?.sourceRevision)await save(gfsiPath,gfsiUpdate);
     gfsiSignals=gfsiUpdate;
-  }else if(C.usesGfsi(config.custom)){
+  }else if(anyUses(C.usesGfsi)){
     status.warnings.push('GFSI 更新未完成，沿用上次读数。'+(gfsiUpdate.error??''));
   }
   const breadthUpdate=remote.best?.breadth;
   if(C.hasBreadthCoverage(breadthUpdate,breadthSignals?.through??'2000-01-01')){
     if(breadthUpdate.sourceRevision!==breadthSignals?.sourceRevision||breadthUpdate.through!==breadthSignals?.through)await save(breadthPath,breadthUpdate);
     breadthSignals=breadthUpdate;
-  }else if(C.usesBreadth(config.custom)){
+  }else if(anyUses(C.usesBreadth)){
     status.warnings.push('宽度背离更新未完成，沿用上次读数。');
   }
   const observedTriangle=remote.best?.data?.vix_term_release;
   if(C.hasTriangleCoverage(observedTriangle,vixTermRelease?.through??'2006-01-01'))vixTermRelease=observedTriangle;
+  const panel=await read('public/custom-inputs.json');
+  if(anyUses(C.usesEnsemble)&&remote.best?.data&&remote.credit?.verified&&remote.rows.length){
+    try{
+      if(!riverSignals)throw new Error('缺少已存档的信号');
+      const modelEnd=remote.rows.at(-1).date;
+      const dates=[...panel.dates,...market.rows.map(r=>r.date).filter(d=>d>panel.dates.at(-1)&&d<=modelEnd)];
+      const updated=await refreshRiver(nativeFetch,remote,gfsiSignals,dates,riverSignals);
+      if(updated!==riverSignals)await saveRiver(updated);
+      riverSignals=updated;
+    }catch(error){
+      status.warnings.push('Exeter-River 的 16 套信号更新未完成，沿用上次读数。'+error.message);
+    }
+  }
   const observedAt=new Date().toISOString();
   const evidence={observedAt,marketFetchedAt:market.fetchedAt,sources:remote.sources,modelRows:remote.rows.filter(r=>r.date>(state.checkpoint?.date||'2026-10-22')),marketRows:market.rows.filter(r=>r.date>=(state.strategies.map(s=>s.lastDate).filter(Boolean).sort()[0]||config.startDate))};
-  if(C.usesGfsi(config.custom))evidence.gfsiSignals=gfsiSignals;
-  if(C.usesBreadth(config.custom))evidence.breadthSignals=breadthSignals;
-  if(C.usesBb(config.custom))evidence.bbOas={commitSHA:bbOas?.commitSHA,csvSHA256:bbOas?.csvSHA256,through:bbOas?.through};
-  if(C.usesRevisionZero(config.custom)&&revisionZero){
+  if(anyUses(C.usesGfsi))evidence.gfsiSignals=gfsiSignals;
+  if(anyUses(C.usesBreadth))evidence.breadthSignals=breadthSignals;
+  if(anyUses(C.usesBb))evidence.bbOas={commitSHA:bbOas?.commitSHA,csvSHA256:bbOas?.csvSHA256,through:bbOas?.through};
+  if(anyUses(C.usesRevisionZero)&&revisionZero){
     const {commitSHA,htmlSHA256,through}=revisionZero;
     evidence.revisionZero={commitSHA,htmlSHA256,through};
   }
+  if(anyUses(C.usesEnsemble)&&riverSignals)evidence.riverSignals={sources:riverSignals.sources,through:riverSignals.through,dates:riverSignals.dates.slice(-10),codes:riverSignals.codes.slice(-10)};
   const sourceHash=hash(evidence);
   // Value existing positions before observing new targets: late inputs never create past trades.
   state=advanceLedger(state,market.rows,{observedAt,sourceHash});
@@ -116,12 +134,12 @@ try{
       if(s.signalDate!==state.checkpoint.strategies[s.id].date){if(saved)targets[s.id]=saved;continue;}
       targets[s.id]={...portfolioTarget(s),configVersion:version};
     }
-    const panel=await read('public/custom-inputs.json'),byMarket=new Map(market.rows.map((r,i)=>[r.date,{r,i}]));
-    const triangleSeries=C.usesTriangle(config.custom)?vixTermRelease??await read('public/vix-term-release.json'):null;
+    const byMarket=new Map(market.rows.map((r,i)=>[r.date,{r,i}]));
+    const triangleSeries=anyUses(C.usesTriangle)?vixTermRelease??await read('public/vix-term-release.json'):null;
     // The vix release is published a trading day after the fit model, and GFSI the morning after.
     // A row past either could never yield a target, so the newest row would block every run and the
     // strategy would keep an ever older target. Hold such rows until every input the rules read covers them.
-    const inputEnd=[C.usesTriangle(config.custom)&&(triangleSeries?.through??''),C.usesGfsi(config.custom)&&(gfsiSignals?.through??''),C.usesBreadth(config.custom)&&(breadthSignals?.through??'')].filter(x=>x!==false).sort()[0];
+    const inputEnd=[anyUses(C.usesTriangle)&&(triangleSeries?.through??''),anyUses(C.usesGfsi)&&(gfsiSignals?.through??''),anyUses(C.usesBreadth)&&(breadthSignals?.through??'')].filter(x=>x!==false).sort()[0];
     const extra=state.customRows||[],lastDate=extra.at(-1)?.date||panel.dates.at(-1);
     const fresh=remote.rows.filter(r=>r.date>lastDate),held=inputEnd===undefined?[]:fresh.filter(r=>r.date>inputEnd);
     if(held.length)status.warnings.push(`vix反转、GFSI 或宽度背离仅覆盖到 ${inputEnd||'（缺失）'}，自定义策略暂缓追加 ${held.map(r=>r.date).join('、')}，按已覆盖的最新信号日产生目标。`);
@@ -137,42 +155,48 @@ try{
     state.customRows=extra;
     for(const r of extra){panel.dates.push(r.date);panel.returns.push(r.returns);panel.costs.push(r.costs);panel.tradable.push(r.tradable);panel.signals.push(r.signals);panel.yellowContext.tdc.push(r.tdc);panel.yellowContext.qqqDrawdown52.push(r.dd52);}
     panel.meta.end=panel.dates.at(-1);
-    // Registered v1 rules predate the comparison switch; pin their original behavior.
-    // Browser defaults can change without silently changing a running strategy version.
-    const registered={cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,revisionZeroGateReleaseEnabled:false,gfsiAboveCapEnabled:false,blueCappedCompareEnabled:false,...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)};
-    if(C.usesTriangle(registered)){
-      panel.vixTermRelease=triangleSeries;
-    }
-    if(C.usesGfsi(registered))panel.gfsiSignals=gfsiSignals;
-    if(C.usesBreadth(registered))panel.breadthSignals=breadthSignals;
-    if(C.usesDgs30(registered)){
+    if(anyUses(C.usesTriangle))panel.vixTermRelease=triangleSeries;
+    if(anyUses(C.usesGfsi))panel.gfsiSignals=gfsiSignals;
+    if(anyUses(C.usesBreadth))panel.breadthSignals=breadthSignals;
+    if(anyUses(C.usesDgs30)){
       panel.dgs30=(await read('public/dgs30.json')).yieldsBp;
       const warning=await extendDgs30(panel,extra);
       if(warning)status.warnings.push(warning);
     }
-    if(C.usesTriangle(registered)&&!C.hasTriangleCoverage(panel.vixTermRelease,panel.meta.end)){
-      status.warnings.push('vix反转信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
-    }else if(C.usesGfsi(registered)&&!C.hasGfsiCoverage(gfsiSignals,panel.meta.end)){
-      status.warnings.push('GFSI 底部信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
-    }else if(C.usesBreadth(registered)&&!C.hasBreadthCoverage(breadthSignals,panel.meta.end)){
-      status.warnings.push('宽度背离信号尚未覆盖最新信号日，已登记自定义策略暂缓产生新目标。');
-    }else{
+    // Newest target of one registered strategy, or null with a warning while an input is behind.
+    function registeredTarget(settings){
+      // Registered v1 rules predate the comparison switch; pin their original behavior.
+      // Browser defaults can change without silently changing a running strategy version.
+      const registered={cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,revisionZeroGateReleaseEnabled:false,gfsiAboveCapEnabled:false,blueCappedCompareEnabled:false,...settings,rules:settings.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)};
+      const defer=reason=>{status.warnings.push(reason+`，${settings.name} 暂缓产生新目标。`);return null;};
+      if(C.usesTriangle(registered)&&!C.hasTriangleCoverage(panel.vixTermRelease,panel.meta.end))return defer('vix反转信号尚未覆盖最新信号日');
+      if(C.usesGfsi(registered)&&!C.hasGfsiCoverage(gfsiSignals,panel.meta.end))return defer('GFSI 底部信号尚未覆盖最新信号日');
+      if(C.usesBreadth(registered)&&!C.hasBreadthCoverage(breadthSignals,panel.meta.end))return defer('宽度背离信号尚未覆盖最新信号日');
       const source=registeredBbInputs(panel,registered,extra,prior?.customHistory,bbOas,{deferOnMissingCoverage:true});
-      if(!source){
-        status.warnings.push('BB 利差未覆盖最新 CCC 源观测日，已登记自定义策略暂缓产生新目标。');
-      }else{
-        if(C.usesRevisionZero(registered)){
-          const friday=previousReportFriday(panel.meta.end);
-          if(friday>(revisionZero?.through??''))status.warnings.push('盈利修正周报未更新到 '+friday);
-        }
-        const custom=C.validate({...registered,end:panel.meta.end},source);
-        if(!revisionZero)custom.revisionZeroGateReleaseEnabled=false;
-        const inputs=C.withRevisionZeroInputs(source,custom,revisionZero),memory=C.RULES.map(()=>-1e9);
-        const last=panel.dates.length-1;
-        let latest;
-        for(let t=0;t<=last;t++)latest=C.resolveTarget(inputs,custom,t,memory,t===last);
-        targets[config.customId||'custom-momentum']=C.publishedTarget(inputs,last,latest,hash(config.custom));
+      if(!source)return defer('BB 利差未覆盖最新 CCC 源观测日');
+      if(C.usesRevisionZero(registered)){
+        const friday=previousReportFriday(panel.meta.end);
+        if(friday>(revisionZero?.through??''))status.warnings.push('盈利修正周报未更新到 '+friday);
+        if(!revisionZero)registered.revisionZeroGateReleaseEnabled=false;
       }
+      let inputs=C.withRevisionZeroInputs(source,registered,revisionZero),last=panel.dates.length-1;
+      if(C.usesEnsemble(registered)){
+        // Calculate through the last day all 16 sets cover; an unchanged signal date queues nothing.
+        if(!C.hasEnsembleCoverage(riverSignals,base.meta.backtestEnd))return defer('16 套信号缺失');
+        last=panel.dates.findLastIndex(d=>d<=riverSignals.through);
+        inputs=C.withEnsembleInputs({...inputs,signalThrough:panel.dates[last]},registered,riverSignals);
+      }
+      const custom=C.validate({...registered,end:panel.meta.end},inputs);
+      return C.publishedTarget(inputs,last,C.targetSeries(inputs,custom,last,true).at(-1),hash(settings));
+    }
+    const mainTarget=registeredTarget(config.custom);
+    if(mainTarget)targets[config.customId||'custom-momentum']=mainTarget;
+    for(const {id,custom} of parallel){
+      // A parallel strategy never holds up the others.
+      try{
+        const target=registeredTarget(custom);
+        if(target)targets[id]=target;
+      }catch(error){status.warnings.push(custom.name+' 目标计算未完成：'+error.message);}
     }
     state=queueTargets(state,targets,new Date().toISOString());
   }
@@ -218,6 +242,23 @@ if(researchHistory&&registration){
     const extension=customHistory(panel,researchHistory,state.customRows??[],market?.rows??[],customExtension);
     const updated=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,registration,gfsiSignals,bbOas,revisionZero,breadthSignals);
     customExtension=extension;
+    const parallelVersions={};
+    for(const {id,custom} of parallel){
+      const entry=state.strategies.find(s=>s.id===id&&!s.archivedAt),before=validation;
+      if(!entry)continue;
+      try{
+        const extra=validationHistory(daily,details,researchHistory,panel,extension,rates,vix,entry,gfsiSignals,bbOas,revisionZero,breadthSignals,riverSignals);
+        updated.strategies[id]=extra.strategies[id];
+        parallelVersions[id]={customVersion:extra.customVersion,customSignalThrough:extra.customSignalThrough};
+      }catch(error){
+        status.warnings.push(custom.name+' 样本外检验续算：'+error.message);
+        if(status.status==='ok')status.status='degraded';
+        if(before?.parallel?.[id]?.customVersion===entry.configVersion&&before.strategies[id]){
+          updated.strategies[id]=before.strategies[id];parallelVersions[id]=before.parallel[id];
+        }
+      }
+    }
+    if(parallel.length)updated.parallel=parallelVersions;
     validation=updated;
   }catch(error){
     status.warnings.push('样本外检验续算：'+error.message);

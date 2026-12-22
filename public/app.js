@@ -10,11 +10,13 @@ let lastSuccessMonitor = null;
 let HISTORY_DETAILS = null;
 let historyLoadState = 'idle';
 let chartRange=null,chartRangeDates=[],rangeFrame=null;
-const historyRuns={exeter:null,custom:null};
+// Registered backtests are kept per strategy, so switching back is instant.
+const registeredRuns=new Map();
+const historyRuns={custom:null,get exeter(){return registeredRuns.get(registeredStrategy?.id)??null;}};
 let historySource='exeter';
 let customExtension=null,latestVix=null,registeredStrategy=null,UPSTREAM=null;
 const historyWindows={exeter:'full',custom:'inSample'};
-let generateBacktest,backtestRunning=false,backtestKey,liveChecked=false;
+let backtests,backtestRunning=false,liveChecked=false;const backtestKeys=new Map();
 const annotationFilters = new Set(ModelAnnotations.TYPES.map(t=>t.id));
 const strategyDetails=StrategyDetails.attach(()=>selectHistory('exeter',true));
 function selectHistory(source,scroll=false){
@@ -25,16 +27,16 @@ function selectHistory(source,scroll=false){
   renderHistory();
   if(scroll)$('#history').scrollIntoView({behavior:'smooth',block:'start'});
 }
-document.addEventListener('exeter-history',()=>selectHistory('exeter',true));
+document.addEventListener('registered-history',()=>selectHistory('exeter',true));
 
 async function updateBacktest(force=false){
-  if(!generateBacktest||!registeredStrategy||!liveChecked||backtestRunning)return;
-  const key=JSON.stringify([registeredStrategy.configVersion,customExtension?.rows?.at(-1)?.date,
+  if(!backtests||!registeredStrategy||!liveChecked||backtestRunning)return;
+  const strategy=registeredStrategy,key=JSON.stringify([registeredStrategy.configVersion,customExtension?.rows?.at(-1)?.date,
     customExtension?.signalThrough,latestVix?.through]);
-  if(!force&&key===backtestKey)return;
+  if(!force&&key===backtestKeys.get(strategy.id))return;
   backtestRunning=true;
-  backtestKey=key;
-  try{await generateBacktest(registeredStrategy.configSnapshot);}
+  backtestKeys.set(strategy.id,key);
+  try{await backtests.generate(strategy);}
   catch{ /* The backtest controller displays the error and enables retry. */ }
   finally{backtestRunning=false;}
   // An update can arrive while the backtest is loading inputs.
@@ -46,9 +48,25 @@ const weight = (n) => pct(n, Math.abs(n * 100 - Math.round(n * 100)) < .001 ? 0 
 const escapeHTML = (str) => String(str).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 document.addEventListener('registered-strategy',event=>{
   registeredStrategy=event.detail;
-  if(DATA){renderAllocation();renderUpstream();}
+  applyCopy();
+  backtests?.show(registeredStrategy);
+  if(DATA){renderAllocation();renderUpstream();if(initialized)renderHistory();}
   updateBacktest();
 });
+
+// Picking a card always shows that strategy's own backtest, not the custom one.
+document.addEventListener('strategy-selected',()=>selectHistory('exeter'));
+function applyCopy(){
+  const {name}=registeredStrategy,copy=StrategyCopy.of(registeredStrategy);
+  document.title=`${name} 策略 · 持仓与研究`;
+  $('meta[name="description"]').content=copy.description;
+  $$('[data-strategy-name]').forEach(el=>el.textContent=name);
+  $$('[data-copy]').forEach(el=>{const text=copy[el.dataset.copy];el.textContent=text;el.hidden=!text;});
+}
+// 自定义回测默认收起，从导航或“编辑回测规则”进入时展开。
+const openCustom=()=>{$('#custom-disclosure').open=true;};
+document.addEventListener('click',event=>{if(event.target.closest?.('a[href="#custom"]'))openCustom();});
+if(location.hash==='#custom')openCustom();
 
 let LEDGER={};
 document.addEventListener('forward-ledger',e=>{LEDGER=e.detail||{};if(DATA)renderAllocation();});
@@ -89,7 +107,7 @@ function registeredAllocation(){
   const terms=holdings.map(h=>`${h.symbol} ${weight(h.weight)} × ${h.leverage}`).join(' + ');
   return {id,name,configSnapshot,holdings,cash,exposure,baseExposure:configSnapshot.baseExposure,
     selection:pending.selection,signalDate:pending.signalDate,state:pending.state,
-    summary:pending.state,allocationBreakdown:pending.allocationBreakdown,
+    summary:pending.state,allocationBreakdown:pending.allocationBreakdown,ensemble:pending.ensemble,
     formula:terms?`${terms} ≈ ${fmt(exposure,2)} 倍底层敞口`:'权益工具 0% → 底层敞口 0倍',
     reasons:(pending.reasons??[]).map(detail=>({title:'',detail,active:true}))};
 }
@@ -135,12 +153,15 @@ function init() {
   $('#download-snapshot').addEventListener('click', downloadSnapshot);
   $('#annotation-controls').addEventListener('change',event=>{const id=event.target.dataset.annotationFilter;if(!id)return;if(event.target.checked)annotationFilters.add(id);else annotationFilters.delete(id);renderHistory();});
   attachHistoryRangeControls();
-  generateBacktest=CustomControls.attach((result,readings,source)=>{
-    historyRuns[source]={result,readings};
+  backtests=CustomControls.attach((result,readings,source,id)=>{
     if(source==='custom'){
+      historyRuns.custom={result,readings};
       chartRange=null;
       selectHistory('custom',true);
-    }else if(historySource==='exeter')renderHistory();
+    }else{
+      registeredRuns.set(id,{result,readings});
+      if(historySource==='exeter'&&registeredStrategy?.id===id)renderHistory();
+    }
   },()=>({extension:customExtension,vix:latestVix}));
   $('#run-exeter').addEventListener('click',()=>updateBacktest(true));
   $$('[data-history-source]').forEach(button=>button.addEventListener('click',()=>selectHistory(button.dataset.historySource)));
@@ -185,27 +206,29 @@ function auxCard(id,{tag,level,value,sub,facts,usage}){
 }
 function renderUpstream(){
   const up=UPSTREAM||{},name=registeredStrategy?.name||'登记策略',cfg=registeredStrategy?.configSnapshot;
-  const ruleUse=(id,label)=>{const r=registeredRule(id);if(!r||r.action==='ignore')return `${name}：未使用此信号。`;
-    return `${name}：${label}后 ${r.days} 个交易日内，抄底至 ${r.value}× 底层敞口（优先级 ${r.priority}）。`;};
+  const pending=registeredStrategy?.pending;
+  const ruleUse=(id,label,state)=>{const r=registeredRule(id);if(!r||r.action==='ignore')return `${name}：未使用此信号。`;
+    const use=`${label}后 ${r.days} 个交易日内，抄底至 ${r.value}× 底层敞口（优先级 ${r.priority}）。`;
+    return cfg?.ensemble?`${name}：16 套各用自己的门槛判断，每套在${use}信号日 ${pending?.signalDate??'—'} 有 ${StrategyCopy.count(pending,state)} 套按它持仓。`:`${name}：${use}`;};
   const g=up.gfsi;
   if(g)auxCard('model-gfsi',{tag:g.bottomActive?'抄底窗口':'无底部信号',level:g.bottomActive?'active':g.pct3y>=80?'watch':'clear',
     value:`${g.pct3y}`,sub:`GFSI ${g.gfsi} · 20 日前分位 ${g.pct3yPrev20??'—'} · 读数 ${g.date}`,
     facts:[g.lastBottom?`最近底部信号 ${g.lastBottom}（${g.bottomRestart?`红边预警重启窗口${g.lastSignal?`，原底部信号 ${g.lastSignal}`:''}；`:''}${g.bottomAge} 个交易日前${g.bottomActive?`，仍在 ${g.windowDays} 日窗口内`:''}）`:'尚无底部信号',
       g.lastTop?`最近顶部预警 ${g.lastTop.date} · ${g.lastTop.verdict}`:'',
       ...(g.recent||[]).filter(r=>r.date>(g.lastBottom||'')&&r.kind!=='顶部预警'&&r.kind!=='85% 门槛新增底部').map(r=>`${r.date} ${r.kind}（${r.verdict}，不参与持仓）`)],
-    usage:ruleUse('gfsi','底部信号')});
+    usage:ruleUse('gfsi','底部信号','GFSI')});
   const v=up.vix;
   if(v)auxCard('model-vix',{tag:v.active?'持仓窗口':'未触发',level:v.active?'active':'clear',
     value:v.lastEvent||'—',sub:v.age!==null?`${v.age} 个交易日前 · 数据至 ${v.through}`:'',
     facts:[v.blueDate?`对应实心蓝点 ${v.blueDate}，等待 ${v.wait} 日后期限结构恢复`:'',`历史共 ${v.count} 次；此前 ${(v.recent||[]).slice(1).map(r=>r.date).join('、')||'—'}`],
-    usage:ruleUse('triangle','触发')});
+    usage:ruleUse('triangle','触发','vix反转')});
   const r=up.revision;
   if(r){const sign=n=>Number.isFinite(n)?(n>0?'+':'')+fmt(n,2):'—';
     auxCard('model-revision',{tag:r.active?'闸门暂停中':r.watch?'下修加速':'未触发',level:r.active?'active':r.watch?'watch':'clear',
     value:Number.isFinite(r.x13)?`${sign(r.x13)}%`:'—',sub:`修正加速度 ${sign(r.a8)} · 周报 ${r.date}`,
     facts:[r.lastEvent?`最近零点 ${r.lastEvent}${r.active?`，熊市闸门暂停 ${r.windowDays} 个交易日内`:''}`:'尚无零点',
       '零点：13 周纯修正为负时，修正加速度由负转正（下修速度见顶）。'],
-    usage:cfg?.revisionZeroGateReleaseEnabled&&cfg?.bearGateEnabled?`${name}：零点后暂停熊市闸门 ${r.windowDays} 个交易日。`:`${name}：未使用此信号。`});}
+    usage:cfg?.revisionZeroGateReleaseEnabled&&cfg?.bearGateEnabled?`${name}：零点后暂停熊市闸门 ${r.windowDays} 个交易日${cfg.ensemble?'，对 16 套相同':''}。`:`${name}：未使用此信号。`});}
   $('#aux-models').hidden=!(g||v||r);
 }
 
@@ -217,7 +240,7 @@ function render() {
 function renderAllocation(){
   const current=registeredAllocation();
   $('#allocation-status').hidden=!!current;
-  $('#allocation-status').textContent=registeredStrategy?'等待已核验的 Exeter 目标仓位':'正在读取 Exeter 目标持仓…';
+  $('#allocation-status').textContent=registeredStrategy?`等待已核验的 ${registeredStrategy.name} 目标仓位`:'正在读取目标持仓…';
   $('#open-strategy-details').disabled=!current;
   $('#download-snapshot').disabled=!current;
   $('#allocation-grid').hidden=!current;
@@ -229,9 +252,10 @@ function renderAllocationDetails(current) {
   $('#allocation-title').textContent = current.name;
   $('#allocation-date').textContent = `信号日 ${current.signalDate || DATA.meta.signalDate} · ${current.liveStatus==='blocked'?'保留最后完整结果':'次日收盘成交'}`;
   const capped=current.allocationBreakdown?.steps?.some(x=>x.kind==='volatilityCap'),bottom=current.allocationBreakdown?.steps?.[0]?.kind==='target'&&current.allocationBreakdown.steps[0].value>current.baseExposure;
-  if(current.configSnapshot&&(capped||bottom)){$('#position-status').textContent=(bottom?'抄底':'常态')+(capped?' · 压力封顶':'');$('#position-status').className='tag '+(capped?'amber':'green');}
+  if(current.ensemble){$('#position-status').textContent=`16 套平均 × ${StrategyCopy.num(current.ensemble.scale)}`;$('#position-status').className='tag '+(current.exposure<current.baseExposure?'amber':'green');}
+  else if(current.configSnapshot&&(capped||bottom)){$('#position-status').textContent=(bottom?'抄底':'常态')+(capped?' · 压力封顶':'');$('#position-status').className='tag '+(capped?'amber':'green');}
   else $('#position-status').textContent = current.exposure === 0 ? '风控 · 防守' : current.exposure < 0 ? '风控 · 反向' : current.exposure < current.baseExposure ? '风控 · 减仓' : '常态持有';
-  if(!(current.configSnapshot&&(capped||bottom)))$('#position-status').className = 'tag '+(current.exposure===0?'amber':'green');
+  if(!current.ensemble&&!(current.configSnapshot&&(capped||bottom)))$('#position-status').className = 'tag '+(current.exposure===0?'amber':'green');
   $('#exposure-value').textContent = `${fmt(current.exposure,2)}×`;
   $('#underlying-label').textContent = current.exposure===0?'BIL 现金类持仓':(current.selection==='SOXX'?'半导体底层敞口':'纳指底层敞口');
   const equity = Math.min(1,current.holdings.reduce((sum,h)=>sum+h.weight,0));
@@ -308,8 +332,24 @@ function customReasons(s){
   html+=`<details class="all-rules"><summary>查看完整持仓依据（${reasons.length} 条） <span>＋</span></summary><div>${reasons.map(t=>`<p>${escapeHTML(t)}</p>`).join('')}</div></details>`;
   return html;
 }
+// 多套平均没有唯一的“获胜规则”：先给平均怎么来的，再列每种结果有几套。
+function ensembleReasons(s){
+  const reasons=(s.reasons||[]).map(r=>r.detail),find=pre=>reasons.find(t=>t.startsWith(pre));
+  const {mean,scale,count}=s.ensemble,rows=StrategyCopy.groupRows(s.ensemble);
+  let html=`<p class="position-summary">${holdingSentence(s)}<br>原因：${count} 套信号参数的目标平均 ${x2(mean)}，再乘 ${x2(scale).replace('×','')}。</p>`;
+  html+=chainMarkup(mean,`${count} 套平均`,[{label:`仓位系数 × ${x2(scale).replace('×','')}`,value:x2(s.exposure)}]);
+  html+=`<p class="reason-group-title">${count} 套各自的结果</p>`;
+  html+=rows.map(r=>reasonCard(`${r.count} 套 ${r.exposure}`,`占 ${r.count}/${count}`,`${r.state}。第 ${r.members} 套。`,r.exposure==='0×'?'muted':'active')).join('');
+  const context=[];
+  const momentum=find('选品方法');if(momentum)context.push(tidyNumbers(momentum.replace(/^选品方法 /,'动量选品（').replace(/。 /,'）：').replace(/\s+/g,' ')));
+  for(const prefix of ['熊市闸门','盈利修正'])if(find(prefix))context.push(tidyNumbers(find(prefix)));
+  const bb=find('BB 利差');if(bb)context.push(tidyNumbers(bb));
+  if(context.length){html+='<p class="reason-group-title">对各套都一样的部分</p>';html+=reasonCard('选品、闸门与 BB 读数','',context.join(' '),'muted');}
+  html+=`<details class="all-rules"><summary>查看完整持仓依据（${reasons.length} 条） <span>＋</span></summary><div>${reasons.map(t=>`<p>${escapeHTML(t)}</p>`).join('')}</div></details>`;
+  return html;
+}
 function renderReasons(s) {
-  $('#reason-list').innerHTML=customReasons(s);
+  $('#reason-list').innerHTML=s.ensemble?ensembleReasons(s):customReasons(s);
   $('#reason-result').textContent = `→  ${s.formula}`;
 }
 
@@ -414,7 +454,7 @@ function renderHistory(){
   $('#exeter-history-actions').hidden=isCustom;
   $('#exeter-summary').hidden=isCustom||!historyRuns.exeter;
   $('#custom-history-status').hidden=!isCustom;
-  $('#history-legend-name').textContent=isCustom?'自定义规则':'Exeter';
+  $('#history-legend-name').textContent=isCustom?'自定义规则':registeredStrategy?.name??'登记策略';
   if(run)renderCustomHistory(run);
 }
 
@@ -423,7 +463,7 @@ function renderCustomHistory({result,readings}) {
   $('#history-custom-window-controls').hidden=false;
   const dates=result.history.map(point=>point.date),windows=chartPresets(dates);
   if(historyWindows[historySource]==='outOfSample'&&dates.at(-1)<=windows.inSample.end)historyWindows[historySource]='inSample';
-  const range=currentChartRange(dates,historySource,windows[historyWindows[historySource]]);
+  const range=currentChartRange(dates,historySource==='custom'?'custom':'registered',windows[historyWindows[historySource]]);
   syncChartPresets(dates,windows,range,'[data-custom-chart-window]','customChartWindow');
   const {end,signalThrough}=result.sourceMeta;
   $('#history-live-status').textContent=signalThrough
@@ -589,8 +629,8 @@ function downloadSnapshot() {
   [...s.holdings,{symbol:'BIL',weight:s.cash}].forEach(h=>rows.push([s.signalDate,s.name,h.symbol,pct(h.weight,4),s.exposure,s.summary]));
   const csv='\uFEFF'+rows.map(row=>row.map(cell=>'"'+String(cell).replaceAll('"','""')+'"').join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  const a=document.createElement('a');a.href=url;a.download=`Exeter_目标持仓_${s.signalDate}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
-  $('#toast').textContent='已导出 Exeter 目标持仓与依据';$('#toast').hidden=false;setTimeout(()=>$('#toast').hidden=true,3000);
+  const a=document.createElement('a');a.href=url;a.download=`${s.name}_目标持仓_${s.signalDate}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  $('#toast').textContent=`已导出 ${s.name} 目标持仓与依据`;$('#toast').hidden=false;setTimeout(()=>$('#toast').hidden=true,3000);
 }
 
 

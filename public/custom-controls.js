@@ -7,7 +7,7 @@
     const asset=form.elements.namedItem('asset'),method=form.elements.namedItem('momentumMethod');
     const methodField=$('#momentum-method-field'),assetLabel=asset.closest('label');
     method.innerHTML=Object.entries(C.MOMENTUM_METHODS).map(([id,option])=>`<option value="${id}">${esc(option.label)}</option>`).join('');
-    let data,loading,ratesLoading,customRun,exeterRun,busy=false;
+    let data,loading,ratesLoading,customRun,registered=null,busy=false;const registeredRuns=new Map();
     const initial=C.defaults(),triangleDefault=initial.rules.find(r=>r.id==='triangle');
     let draft=initial,migratedYellow=false,migratedTools=false,migratedBlueComparison=false,migratedBlueUnlock=false,migratedCreditStack=false,migratedBearGate=false,migratedMomentum=false;
     try{const saved=JSON.parse(localStorage.getItem(STORAGE));if(saved){
@@ -172,7 +172,7 @@
     if(migratedMomentum)status.textContent='旧动量设置已选用综合方法，可切换选品方法后重新生成回测。';
     form.addEventListener('input',dirty);form.addEventListener('change',dirty);
     async function calculate(settings,registered){
-      const [panel,rates,vixTermRelease,gfsiSignals,bbOas,revisionZero,breadthSignals]=await Promise.all([
+      const [panel,rates,vixTermRelease,gfsiSignals,bbOas,revisionZero,breadthSignals,ensembleSignals]=await Promise.all([
         load(),
         C.usesDgs30(settings)?loadDgs30():null,
         C.usesTriangle(settings)?fetch('./vix-term-release.json',{cache:'no-store'}).then(r=>{
@@ -197,24 +197,34 @@
         C.usesBreadth(settings)?fetch('./breadth-signals.json',{cache:'no-store'}).then(r=>{
           if(!r.ok)throw new Error('宽度背离信号读取失败，请稍后重试。');
           return r.json();
+        }):null,
+        C.usesEnsemble(settings)?fetch('./river-signals.json',{cache:'no-cache'}).then(r=>{
+          if(!r.ok)throw new Error('16 套信号读取失败，请稍后重试。');
+          return r.json();
         }):null
       ]);
       const latest=getLatest();
       const vix=C.usesTriangle(settings)&&C.hasTriangleCoverage(latest.vix,vixTermRelease?.through??panel.meta.end)?latest.vix:vixTermRelease;
-      const source=C.extendInputs(panel,latest.extension,rates,vix,settings,gfsiSignals,bbOas,revisionZero,breadthSignals);
+      const source=C.extendInputs(panel,latest.extension,rates,vix,settings,gfsiSignals,bbOas,revisionZero,breadthSignals,ensembleSignals);
       await new Promise(resolve=>setTimeout(resolve,0));
       const result=C.run(source,{
         ...settings,
         start:registered?settings.start:source.meta.start,
         end:source.meta.end
       });
-      const frozenInputs=C.extendInputs(panel,null,rates,vixTermRelease,settings,gfsiSignals,bbOas,revisionZero,breadthSignals);
+      const frozenInputs=C.extendInputs(panel,null,rates,vixTermRelease,settings,gfsiSignals,bbOas,revisionZero,breadthSignals,ensembleSignals);
       return {result,frozenInputs,readings:C.readings(source,result.config)};
     }
     function renderSummary(result,source){
       const a=result.audit, signalRevision=result.sourceMeta.signalRevision;
       const host=$('#'+source+'-summary');
       host.hidden=false;
+      const e=result.config.ensemble;
+      if(e){
+        const targets=Object.values(result.details.points).filter(p=>p.ensemble),mixed=targets.filter(p=>p.ensemble.groups.length>1).length;
+        host.innerHTML=`<strong>${esc(result.config.name)}</strong><span>${result.range.start} — ${result.range.end} · ${a.days.toLocaleString()} 个交易日 · ${a.rebalanceDays} 次调仓</span><p>16 套信号参数的目标等权平均后乘 ${esc(e.scale)}，再平衡带 ${esc(Number((result.config.band*100).toFixed(1)))} 个百分点。${targets.length?`16 套结果不一致的交易日占 ${(mixed/targets.length*100).toFixed(0)}%。`:''}${a.syntheticDays?` 含 ${a.syntheticDays} 日合成ETF持仓。`:' 未持有合成ETF。'}${a.financingDays?` 融资持仓 ${a.financingDays} 日，年利率固定5%。`:' 仓位乘系数后没有融资。'}</p>`;
+        return;
+      }
       host.innerHTML=`<strong>${esc(result.config.name)}</strong><span>${result.range.start} — ${result.range.end} · ${a.days.toLocaleString()} 个交易日 · ${a.rebalanceDays} 次调仓</span>${signalRevision?`<p>最优拟合信号口径 ${esc(signalRevision)} · 历史行情截至 ${esc(result.sourceMeta.end)}</p>`:''}<p>${a.limitedDays?`${a.limitedDays} 日的目标受当时可交易工具及100%资金权重限制，已按实际可实现敞口计算。`:'全部目标均可按所选工具及抄底融资规则实现。'}${result.config.bearGateEnabled?` 熊市闸门·${esc(C.BEAR_GATE_METHODS[result.config.bearGateMethod??'ma200'].label)} 减仓状态 ${a.bearGateDays} 日，常态多头受限 ${a.bearGateAppliedDays} 日。`:''}${C.usesRevisionZero(result.config)?` 零点解除闸门 ${a.revZeroReleaseDays} 天。`:''}${result.config.drawdownGateEnabled?` 回撤闸触发状态 ${a.drawdownGateDays} 日，常态多头减半 ${a.drawdownGateAppliedDays} 日。`:''}${result.config.cccStressBlueLimitEnabled?` CCC压力位蓝点限制已启用（10日波动率、跟随当日默认标的），降低最终多头目标 ${a.cccStressBlueLimitDays} 日。`:''}${a.syntheticDays?` 含 ${a.syntheticDays} 日合成ETF持仓。`:' 未持有合成ETF。'}${a.financingDays?` 融资持仓 ${a.financingDays} 日，年利率固定5%，累计利息相当于初始资金的 ${(a.financingInterestPaid*100).toFixed(2)}%。`:''}</p>`;
     }
     async function generateCustom(settings){
@@ -246,23 +256,33 @@
         syncRows();
       }
     }
-    async function generateExeter(settings){
+    async function generateRegistered(strategy){
+      const {id,name,configSnapshot:settings}=strategy,current=()=>registered?.id===id;
       const status=$('#exeter-status'),button=$('#run-exeter');
       button.disabled=true;
       status.classList.remove('error');
-      status.textContent='正在计算 Exeter 历史回测…';
+      status.textContent=`正在计算 ${name} 历史回测…`;
+      // Let the browser paint the new page first; 16 parameter sets take a second or two.
+      await new Promise(resolve=>setTimeout(resolve,30));
       try{
-        exeterRun=await calculate(settings,true);
-        const {result,readings}=exeterRun;
-        $('#export-exeter-settings').disabled=false;
-        $('#export-exeter-daily').disabled=false;
-        renderSummary(result,'exeter');
-        status.textContent='已按 Exeter 当前登记参数计算。';
-        onResult(result,readings,'exeter');
+        const run=await calculate(settings,true);
+        registeredRuns.set(id,run);
+        if(current())show(strategy);
+        onResult(run.result,run.readings,'exeter',id);
       }catch(error){
-        status.textContent=(error.message||'Exeter 回测未完成，请重试。')+(exeterRun?' 保留上次生成的结果。':'');
+        if(!current())return;
+        status.textContent=(error.message||name+' 回测未完成，请重试。')+(registeredRuns.has(id)?' 保留上次生成的结果。':'');
         status.classList.add('error');
       }finally{button.disabled=false;}
+    }
+    // Point the status line, summary and export buttons at the chosen strategy.
+    function show(strategy){
+      registered=strategy;
+      const run=registeredRuns.get(strategy.id),status=$('#exeter-status');
+      $('#export-exeter-settings').disabled=$('#export-exeter-daily').disabled=!run;
+      status.classList.remove('error');
+      status.textContent=run?`已按 ${strategy.name} 当前登记参数计算。`:`正在准备 ${strategy.name} 历史回测…`;
+      if(run)renderSummary(run.result,'exeter');
     }
     form.addEventListener('submit',event=>{
       event.preventDefault();
@@ -275,9 +295,11 @@
       if(!file)return;
       try{
         const settings=JSON.parse(await file.text());
-        write(C.validate(settings.config??settings));
+        const imported=C.validate(settings.config??settings);
+        if(C.usesEnsemble(imported))imported.name=(imported.name+'（单套）').slice(0,40);
+        write(imported);
         dirty();
-        status.textContent='已导入设置。点击“生成回测”应用。';
+        status.textContent=C.usesEnsemble(imported)?'已导入策略规则。自定义回测只算一套信号参数，不做 16 套平均，也不乘仓位系数，结果会和原策略不同。':'已导入设置。点击“生成回测”应用。';
       }catch(error){status.textContent='设置导入失败。'+error.message;status.classList.add('error');}
       finally{input.value='';}
     });
@@ -293,6 +315,12 @@
     function exportDaily(run,prefix){
       if(!run)return;
       const {result:lastResult}=run;
+      if(lastResult.config.ensemble){
+        const rows=[['日期','信号日','净值','QQQ净值','持仓','现金权重（负数为融资负债）','底层敞口','实际调仓','16套平均敞口','仓位系数','目标敞口','各套目标','依据']];
+        for(const p of lastResult.history){const d=lastResult.details.points[p.date],e=d.ensemble;rows.push([p.date,d.signalDate,p.nav,d.benchmarkNav,d.holdings.map(([s,w])=>`${s} ${(w*100).toFixed(4)}%`).join(' / '),d.cash,d.exposure,d.rebalanced?'是':'否',e?.mean??'',e?.scale??'',d.targetExposure??'',e?.groups.map(g=>`${g.members.length} 套 ${Number(g.exposure.toFixed(4))}×（${g.state}；第 ${g.members.join('、')} 套）`).join('；')??'',d.reasons.join(' ')]);}
+        saveCSV(rows,prefix);
+        return;
+      }
       const rows=[['日期','信号日','净值','QQQ净值','持仓','现金权重（负数为融资负债）','底层敞口','实际调仓','生效规则','依据','本期融资利息（初始资金单位）','融资年利率','CCC压力位蓝点限制已启用','CCC极端压力','波动率监测标的（当日常态底层）','10日年化实现波动率','本层前目标敞口','压力期多头上限','本层后目标敞口','本层实际限制目标','CCC数据观察日','回撤闸已启用','回撤闸触发状态','回撤闸本次减半','回撤闸参考净值','回撤闸参考峰值','回撤闸参考回撤']];
       const showBb=C.usesBb(lastResult.config),yesNo=flag=>flag?'是':'否';
       if(showBb)rows[0].push('BB观测日','BB（%）','BB200（%）','BB10（%）','BB高于线确认（未就绪按确认）','BB回落','CCC原始高于线','CCC采用的高于线状态','BB未确认跳过高于线规则','BB回落且纳指高于10日线解除封顶');
@@ -303,13 +331,16 @@
             yesNo(b.creditAboveRaw),yesNo(b.creditAbove),yesNo(b.aboveSkipped),yesNo(b.capReleased));
         }
       }
+      saveCSV(rows,prefix);
+    }
+    function saveCSV(rows,prefix){
       const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');download(prefix+'_每日回测.csv',csv,'text/csv;charset=utf-8');
     }
     $('#export-custom-settings').addEventListener('click',()=>exportSettings(customRun,'自定义策略'));
     $('#export-custom-daily').addEventListener('click',()=>exportDaily(customRun,'自定义策略'));
-    $('#export-exeter-settings').addEventListener('click',()=>exportSettings(exeterRun,'Exeter'));
-    $('#export-exeter-daily').addEventListener('click',()=>exportDaily(exeterRun,'Exeter'));
-    return generateExeter;
+    $('#export-exeter-settings').addEventListener('click',()=>exportSettings(registeredRuns.get(registered?.id),registered?.name));
+    $('#export-exeter-daily').addEventListener('click',()=>exportDaily(registeredRuns.get(registered?.id),registered?.name));
+    return {generate:generateRegistered,show};
   }
   root.CustomControls=Object.freeze({attach});
 })(window);

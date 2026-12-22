@@ -2,7 +2,9 @@
   'use strict';
   const $=s=>document.querySelector(s),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const color='#27755d';
-  let strategy=null,series=[],index=0;
+  let strategy=null,series=[],index=0,PAYLOAD=null;
+  // The chosen strategy lives in the address, so a link or a reload opens the same one.
+  let selectedId=new URLSearchParams(location.search).get('strategy');
   const svg=$('#forward-chart');
   const weightText=w=>Object.entries(w||{}).filter(([,v])=>Math.abs(v)>1e-8).map(([k,v])=>`${k==='BIL'&&v<0?'融资负债':k} ${(Math.abs(v)*100).toFixed(1)}%`).join(' / ')||'—';
   // 上次调仓（或基准日）起第一个可比较的目标，作为调仓原因的比较对象。
@@ -54,22 +56,41 @@
     const pct=x=>(x*100).toFixed(2).replace(/\.?0+$/,'')+'%',weights=w=>Object.entries(w||{}).filter(([,v])=>Math.abs(v)>1e-8).map(([k,v])=>esc(k==='BIL'&&v<0?'融资负债':k)+' '+pct(Math.abs(v))).join(' / ');
     const local=d=>d?new Date(d).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'初始登记';
     const replay=current.replay;
-    const timing=replay?`历史回放 ${esc(replay.start)} 至 ${esc(replay.through)}，按当前登记参数及原信号可用时间重算。跟踪从 ${esc(current.startDate)} 起接续该净值。`:`起点交易日 ${esc(current.startDate)}，首个可执行收盘以1为基准。`;
+    const timing=replay?.baseline?`与 Exeter 同一起点：${esc(replay.baseline)} 收盘净值为 1。登记以前（至 ${esc(replay.through)}）为回放，按原信号日和当日收盘重算；登记后的收盘才是实时跟踪。`:replay?`历史回放 ${esc(replay.start)} 至 ${esc(replay.through)}，按当前登记参数及原信号可用时间重算。跟踪从 ${esc(current.startDate)} 起接续该净值。`:`起点交易日 ${esc(current.startDate)}，首个可执行收盘以1为基准。`;
     const method=CustomBacktest.MOMENTUM_METHODS[c.momentum?.method??CustomBacktest.DEFAULT_MOMENTUM_METHOD]?.label;
-    host.innerHTML=`<details><summary><strong>${esc(current.name)}</strong> · 登记参数与版本记录</summary><p class="forward-meta">登记时间 ${esc(local(current.registeredAt))}（北京时间）。${timing} 参数版本 ${esc(current.configVersion.slice(0,12))}。</p><button type="button" class="text-link" data-forward-backtest>查看 ${esc(current.name)} 历史回测 ↗</button><div class="forward-config-grid"><span>常态底层 <b>${esc(c.asset==='momentum'?'动量 QQQ / SOXX · '+method:c.asset)}</b></span><span>常态敞口 <b>${esc(c.baseExposure)}倍</b></span><span>再平衡带 <b>${pct(c.band).replace('%','')}个百分点</b></span><span>融资年利率 <b>5%</b></span><span>原成本倍数 <b>${esc(c.costMultiplier)}</b></span><span>熊市闸门 <b>${c.bearGateEnabled?((c.bearGateMethod??'ma200')==='ensemble'?'四类投票（E2）':'开启（200日线且均线下行）'):'关闭'}</b></span><span>CCC 压力位蓝点限制 <b>${c.cccStressBlueLimitEnabled?'开启':'关闭'}</b></span><span>高于200日线需BB确认 <b>${c.cccAboveBbConfirmEnabled?'开启':'关闭'}</b></span><span>BB回落且纳指高于10日线解除压力位限制 <b>${c.cccStressBbReleaseEnabled?(c.cccStressBlueLimitEnabled?'开启':'已选，压力位限制关闭'):'关闭'}</b></span>${c.gfsiAboveCapEnabled?'<span>GFSI限高 <b>开启</b></span>':''}<span>历史合成序列 <b>${c.allowSynthetic?'允许':'关闭'}</b></span></div><p class="forward-meta">蓝点标的 ${esc(blue.asset==='inherit'?'跟随常态':blue.asset==='momentum'?'动量 QQQ / SOXX':blue.asset)} · 目标上限 ${esc(blue.value)}倍 · 分${esc(blue.steps)}次 · ${blue.exitOnWarning?esc(CustomBacktest.WARNING_EXIT_LABEL):esc(blue.days)+'交易日窗口'} · 敞口比较${blue.onlyIfNotLower?(c.blueCappedCompareEnabled&&c.cccStressBlueLimitEnabled?'开启（封顶后）':'开启'):'关闭'}。黄点解锁：${[yellow.unlock.tdcEnabled?'TDC＜'+yellow.unlock.tdcThreshold:'',yellow.unlock.priceEnabled?'QQQ距52周高点不超过'+yellow.unlock.repairPct+'%':'',yellow.unlock.blueEnabled?'实心蓝点永久解锁':''].filter(Boolean).map(esc).join(' / ')}。</p><div class="table-scroll"><table><thead><tr><th>信号</th><th>操作</th><th>敞口 / 乘数</th><th>有效期</th><th>优先级</th></tr></thead><tbody>${c.rules.map(r=>`<tr><td>${esc(labels[r.id]||r.id)}</td><td>${esc(CustomBacktest.actionLabel(r.id,r.action))}${r.stackWithCredit?' · 与信用状态累乘':''}</td><td>${['flat','ignore'].includes(r.action)?'—':esc(r.value)}</td><td>${r.id==='yellow'?'条件解锁':['ccc_stress','ccc_above'].includes(r.id)?'条件保持':r.exitOnWarning?esc(CustomBacktest.WARNING_EXIT_LABEL):esc(r.days)+'交易日'}</td><td>${esc(r.priority)}</td></tr>`).join('')}</tbody></table></div><p class="forward-meta">来源 ${esc(current.sourceSettingsFile||'仓库登记配置')}。${current.pending?'下一目标：'+weights(current.pending.weights)+'；信号日 '+esc(current.pending.signalDate)+'，实际登记目标时间 '+esc(local(current.pending.observedAt))+'。':''} <a href="https://github.com/chaodu211-cell/strategy-/blob/main/tracking/config.json" target="_blank" rel="noopener">查看完整登记配置 ↗</a></p></details>`;
+    host.innerHTML=`<details><summary><strong>${esc(current.name)}</strong> · 登记参数与版本记录</summary><p class="forward-meta">登记时间 ${esc(local(current.registeredAt))}（北京时间）。${timing} 参数版本 ${esc(current.configVersion.slice(0,12))}。</p><button type="button" class="text-link" data-forward-backtest>查看 ${esc(current.name)} 历史回测 ↗</button><div class="forward-config-grid"><span>常态底层 <b>${esc(c.asset==='momentum'?'动量 QQQ / SOXX · '+method:c.asset)}</b></span><span>常态敞口 <b>${esc(c.baseExposure)}倍</b></span><span>再平衡带 <b>${pct(c.band).replace('%','')}个百分点</b></span>${c.ensemble?`<span>信号参数 <b>16 套等权平均</b></span><span>仓位系数 <b>× ${esc(c.ensemble.scale)}</b></span>`:''}<span>融资年利率 <b>5%</b></span><span>原成本倍数 <b>${esc(c.costMultiplier)}</b></span><span>熊市闸门 <b>${c.bearGateEnabled?((c.bearGateMethod??'ma200')==='ensemble'?'四类投票（E2）':'开启（200日线且均线下行）'):'关闭'}</b></span><span>CCC 压力位蓝点限制 <b>${c.cccStressBlueLimitEnabled?'开启':'关闭'}</b></span><span>高于200日线需BB确认 <b>${c.cccAboveBbConfirmEnabled?'开启':'关闭'}</b></span><span>BB回落且纳指高于10日线解除压力位限制 <b>${c.cccStressBbReleaseEnabled?(c.cccStressBlueLimitEnabled?'开启':'已选，压力位限制关闭'):'关闭'}</b></span>${c.gfsiAboveCapEnabled?'<span>GFSI限高 <b>开启</b></span>':''}<span>历史合成序列 <b>${c.allowSynthetic?'允许':'关闭'}</b></span></div><p class="forward-meta">蓝点标的 ${esc(blue.asset==='inherit'?'跟随常态':blue.asset==='momentum'?'动量 QQQ / SOXX':blue.asset)} · 目标上限 ${esc(blue.value)}倍 · 分${esc(blue.steps)}次 · ${blue.exitOnWarning?esc(CustomBacktest.WARNING_EXIT_LABEL):esc(blue.days)+'交易日窗口'} · 敞口比较${blue.onlyIfNotLower?(c.blueCappedCompareEnabled&&c.cccStressBlueLimitEnabled?'开启（封顶后）':'开启'):'关闭'}。黄点解锁：${[yellow.unlock.tdcEnabled?'TDC＜'+yellow.unlock.tdcThreshold:'',yellow.unlock.priceEnabled?'QQQ距52周高点不超过'+yellow.unlock.repairPct+'%':'',yellow.unlock.blueEnabled?'实心蓝点永久解锁':''].filter(Boolean).map(esc).join(' / ')}。</p>${c.ensemble?'<p class="forward-meta">下表的规则对 16 套都一样，每套只换信号门槛。各套的门槛见“查看策略规则”。</p>':''}<div class="table-scroll"><table><thead><tr><th>信号</th><th>操作</th><th>敞口 / 乘数</th><th>有效期</th><th>优先级</th></tr></thead><tbody>${c.rules.map(r=>`<tr><td>${esc(labels[r.id]||r.id)}</td><td>${esc(CustomBacktest.actionLabel(r.id,r.action))}${r.stackWithCredit?' · 与信用状态累乘':''}</td><td>${['flat','ignore'].includes(r.action)?'—':esc(r.value)}</td><td>${r.id==='yellow'?'条件解锁':['ccc_stress','ccc_above'].includes(r.id)?'条件保持':r.exitOnWarning?esc(CustomBacktest.WARNING_EXIT_LABEL):esc(r.days)+'交易日'}</td><td>${esc(r.priority)}</td></tr>`).join('')}</tbody></table></div><p class="forward-meta">来源 ${esc(current.sourceSettingsFile||(c.ensemble?'Exeter 登记配置 + 16 套信号参数':'仓库登记配置'))}。${current.pending?'下一目标：'+weights(current.pending.weights)+'；信号日 '+esc(current.pending.signalDate)+'，实际登记目标时间 '+esc(local(current.pending.observedAt))+'。':''} <a href="https://github.com/chaodu211-cell/strategy-/blob/main/tracking/config.json" target="_blank" rel="noopener">查看完整登记配置 ↗</a></p></details>`;
     host.querySelector('[data-forward-backtest]').addEventListener('click',()=>{
-      document.dispatchEvent(new Event('exeter-history'));
+      document.dispatchEvent(new Event('registered-history'));
     });
+  }
+  // Exeter's version stands at the top level; strategies tracked beside it are under validation.parallel.
+  const versionOf=(validation,s)=>s.parallel?validation?.parallel?.[s.id]:validation;
+  const seriesOf=(validation,s)=>versionOf(validation,s)?.customVersion===s.configVersion?validation.strategies?.[s.id]:null;
+  function renderCards(list,current,validation){
+    const host=$('#strategy-cards'),focused=host.contains(document.activeElement)?document.activeElement.dataset.strategyCard:null;
+    host.hidden=$('#strategy-cards-note').hidden=list.length<2;
+    host.innerHTML=list.map(s=>{
+      const copy=StrategyCopy.of(s),points=seriesOf(validation,s)??s.points??[],last=points.at(-1);
+      let peak=0,worst=0;
+      for(const p of points){peak=Math.max(peak,p.nav);worst=Math.min(worst,p.nav/peak-1);}
+      const signed=x=>(x>0?'+':'')+(x*100).toFixed(1)+'%';
+      const target=s.pending?PositionExplain.exposure(s.pending.weights).value:null;
+      const stat=(label,value)=>`<span><small>${label}</small><b>${esc(value)}</b></span>`;
+      return `<button type="button" class="strategy-card${s===current?' active':''}" data-strategy-card="${esc(s.id)}" aria-pressed="${s===current}"><span class="strategy-card-top"><strong>${esc(s.name)}</strong><span class="tag">${esc(copy.tag)}</span></span><span class="strategy-card-copy">${esc(copy.card)}</span><span class="strategy-card-stats">${stat('目标敞口',target===null?'—':target.toFixed(2)+'×')}${stat('样本外收益',last?signed(last.nav-1):'—')}${stat('样本外最大回撤',points.length?signed(worst):'—')}</span><span class="strategy-card-meta">${last?`净值截至 ${esc(last.date)} · 收盘持仓 ${esc(weightText(last.weights))}`:'等待首个收盘'}</span></button>`;
+    }).join('');
+    if(focused)host.querySelector(`[data-strategy-card="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
   }
   function render(payload){
     if(payload.schemaVersion!==1)throw new Error('账本格式无效');
-    const current=payload.strategies?.find(s=>/^custom-exeter(?:-|$)/.test(s.id)&&s.configSnapshot&&!s.archivedAt);
-    if(!current)throw new Error('账本缺少 Exeter 当前登记版本');
-    const validation=payload.validation;
-    const replay=validation?.customVersion===current.configVersion?validation.strategies?.[current.id]:null;
+    const registered=(payload.strategies??[]).filter(s=>s.configSnapshot&&!s.archivedAt);
+    const current=registered.find(s=>s.id===selectedId)??registered.find(s=>!s.parallel)??registered[0];
+    if(!current)throw new Error('账本缺少当前登记的策略');
+    PAYLOAD=payload;
+    renderCards(registered,current,payload.validation);
+    const validation=payload.validation,version=versionOf(validation,current),replay=seriesOf(validation,current);
     const observed=current.points??[];
     const points=replay?.length?replay:observed.length?observed:[current.latest].filter(Boolean);
-    if(!points.length)throw new Error('账本缺少 Exeter 净值记录');
+    if(!points.length)throw new Error('账本缺少 '+current.name+' 净值记录');
 
     strategy=current;
     series=points;
@@ -79,7 +100,7 @@
     document.dispatchEvent(new CustomEvent('forward-ledger',{detail:ledger}));
     $('#forward-status').textContent=status.message||'等待首次更新';
     $('#forward-status').className='tag '+(okay?'green':'amber');
-    $('#forward-updated').textContent=replay?.length? `基准 ${validation.baseEnd} · 净值截至 ${points.at(-1).date} · Exeter 信号截至 ${validation.customSignalThrough}`
+    $('#forward-updated').textContent=replay?.length? `基准 ${validation.baseEnd} · 净值截至 ${points.at(-1).date} · ${current.name} 信号截至 ${version.customSignalThrough}`
       :`样本外回测等待续算 · 已观测账本起点 ${strategy.startDate}`;
     $('#forward-warning').textContent=(status.warnings||[]).join(' ');
     $('#forward-warning').hidden=!(status.warnings||[]).length;
@@ -101,7 +122,7 @@
         if(fallback.ok)render(await fallback.json());
       }catch{}
       $('#forward-warning').hidden=false;
-      $('#forward-warning').textContent='暂未读到最新 Exeter 账本（'+error.message+'）。'+(strategy?'显示已有记录。':'请稍后重试。');
+      $('#forward-warning').textContent='暂未读到最新账本（'+error.message+'）。'+(strategy?'显示已有记录。':'请稍后重试。');
     }
   }
   svg.addEventListener('pointermove',e=>{
@@ -115,6 +136,16 @@
     e.preventDefault();
     index=e.key==='Home'?0:e.key==='End'?series.length-1:index+(e.key==='ArrowRight'?1:-1);
     draw();
+  });
+  $('#strategy-cards').addEventListener('click',event=>{
+    const id=event.target.closest('[data-strategy-card]')?.dataset.strategyCard;
+    if(!id||!PAYLOAD||id===strategy?.id)return;
+    selectedId=id;
+    const url=new URL(location.href);
+    url.searchParams.set('strategy',id);
+    history.replaceState(null,'',url);
+    render(PAYLOAD);
+    document.dispatchEvent(new Event('strategy-selected'));
   });
   $('#forward-refresh').addEventListener('click',refresh);
   document.addEventListener('exeter-refresh',refresh);

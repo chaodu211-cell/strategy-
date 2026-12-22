@@ -47,7 +47,10 @@
     const exA=exposure(pre?pre.weights:ref.point.weights).value,exB=exposure(point.weights).value;
     const gapText=pre?`调仓前 ${pre.symbol} 权重约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%（当日 ${pre.symbol} 约 ${pre.ret>=0?'+':''}${(pre.ret*100).toFixed(1)}%），与目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}% 相差 ${Math.abs(pre.gap*100).toFixed(1)} 个百分点`:'';
     if(a.asset&&b.asset&&a.asset!==b.asset)why.push(`常态底层由 ${a.asset} 换成 ${b.asset}（动量选品）`);
-    if(isCustom){
+    if(isCustom&&point.ensemble){
+      const text=root.StrategyCopy.change(ref.point.ensemble,point.ensemble);
+      if(text)why.push(text);
+    }else if(isCustom){
       if(a.rule!==b.rule){
         const headText=(point.reasons||[]).find(t=>b.head&&t.startsWith(b.head))||'';
         const sig=/信号日 (\d{4}-\d{2}-\d{2})/.exec(headText)?.[1],pri=/优先级 (\d+)/.exec(headText)?.[1];
@@ -114,6 +117,14 @@
     const rebalanceNote=reasons.find(t=>t.startsWith('目标不变，实际资金权重偏离'));if(rebalanceNote)context.push(tidy(rebalanceNote));
     return {nodes,used:used.join(''),skipped:skipped.join(''),context};
   }
+  // 多套平均（Exeter-River）：平均值 → 仓位系数，再列每种结果有几套。
+  function averaged(point){
+    const {ensemble}=point,reasons=point.reasons||[],find=pre=>reasons.find(t=>t.startsWith(pre)),x=ensemble.scale*ensemble.mean;
+    const used=root.StrategyCopy.groupRows(ensemble).map(r=>card(`${r.count} 套：目标 ${r.exposure}`,`${r.state}。第 ${r.members} 套。`,`${r.count}/${ensemble.count}`)).join('');
+    const context=[find('选品方法')?.replace(/^选品方法 [^。]*。\s*/,'动量选品：'),find('熊市闸门'),find('盈利修正'),find('BB 利差'),find('目标不变，实际资金权重偏离')].filter(Boolean).map(tidy);
+    return {nodes:[{label:`${ensemble.count} 套平均`,value:num(ensemble.mean)+'×'},{label:`乘仓位系数 ${num(ensemble.scale)}`,value:num(x)+'×'}],used,skipped:'',context,
+      reason:`${ensemble.count} 套平均 ${num(ensemble.mean)}×，乘 ${num(ensemble.scale)} 后 ${num(x)}×`,target:x};
+  }
   // 原六套策略：首句是结论，其余为「规则名：说明」。
   function original(point){
     const [summary,...rest]=point.reasons||[];
@@ -123,11 +134,11 @@
   function render(point,previous,options={}){
     const {config,isCustom,lastTrade,band=0.05}=options;
     const x=exposure(point.weights);
-    const parts=isCustom?custom(point,config):original(point);
-    const reason=isCustom?(parts.nodes.length>1?parts.nodes.slice(1).map(n=>`${n.label} ${n.value}`).join(' → '):'没有预警生效，按常态持有'):tidy(parts.summary||point.state).replace(/。+$/,'');
+    const parts=point.ensemble?averaged(point):isCustom?custom(point,config):original(point);
+    const reason=parts.reason??(isCustom?(parts.nodes.length>1?parts.nodes.slice(1).map(n=>`${n.label} ${n.value}`).join(' → '):'没有预警生效，按常态持有'):tidy(parts.summary||point.state).replace(/。+$/,''));
     const pre=preTrade(point,previous);
     const traded=point.rebalanced&&previous?`收盘调仓：${weightText(pre?pre.weights:previous.weights)}${pre?'（调仓前，估算）':''} → ${weightText(point.weights)}`:point.rebalanced?'收盘调仓':'当日未调仓，按已有持仓估值';
-    const target=isCustom?(parts.nodes.length?Number(String(parts.nodes.at(-1).value).replace('×','')):null):Number(/最终敞口 ([\d.]+) 倍/.exec(parts.summary||'')?.[1]);
+    const target=parts.target??(isCustom?(parts.nodes.length?Number(String(parts.nodes.at(-1).value).replace('×','')):null):Number(/最终敞口 ([\d.]+) 倍/.exec(parts.summary||'')?.[1]));
     // 目标（信号决定）与实际持仓（上次调仓后随价格漂移）分开写，避免两个敞口看似矛盾。
     const eq=Object.entries(point.weights||{}).filter(([k,w])=>k!=='BIL'&&w>1e-9);
     const lev=eq.length===1?LEVERAGE[eq[0][0].replace(/^SYN_/,'')]:null;
@@ -141,8 +152,8 @@
     if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p></div>`;
     else if(point.rebalanced)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>样本外区间的首次调仓：按信号日 ${esc(point.signalDate)} 的目标建立仓位。</p></div>`;
     if(parts.nodes.length>1)html+=chain(drifting?[...parts.nodes.slice(0,-1),{...parts.nodes.at(-1),label:'目标 · '+parts.nodes.at(-1).label},{label:'实际持仓',value:num(x.value)+'×',held:true}]:parts.nodes);
-    html+=group('决定仓位的规则',parts.used)+group('同时生效但未采用',parts.skipped);
-    if(parts.context.length)html+=group('背景状态（不改变本次仓位）',card('其他规则的当前状态',parts.context.join(' '),'','muted'));
+    html+=group(point.ensemble?'16 套各自的结果':'决定仓位的规则',parts.used)+group('同时生效但未采用',parts.skipped);
+    if(parts.context.length)html+=group(point.ensemble?'对各套都一样的部分':'背景状态（不改变本次仓位）',card(point.ensemble?'选品、闸门与 BB 读数':'其他规则的当前状态',parts.context.join(' '),'','muted'));
     if((point.reasons||[]).length)html+=`<details class="px-raw"><summary>查看原始依据（${point.reasons.length} 条）</summary>${point.reasons.map(t=>`<p>${esc(t)}</p>`).join('')}</details>`;
     return html;
   }

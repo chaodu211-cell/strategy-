@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "strategyId": "custom-exeter-river",
+  "name": "Exeter-River",
+  "startDate": "2026-12-22",
+  "registeredAt": "2026-12-22T14:40:00Z",
+  "configVersion": "5a683257fde2ee91552d3f26c645ce1319a26061c82ae1253b9ee7a91eb856c0",
+  "basedOn": "custom-exeter-15c",
+  "previousConfigHash": "aa034b09703529470fb2100d0224fce45f7ef32c3c730d81d60c9d20fcb03605",
+  "nextConfigHash": "09d3f1b01f9afeb2b9f376beeb57c2946fe1dee5f0ba0013103daee5d512f538",
+  "configSnapshot": {
+    "schemaVersion": 1,
+    "name": "Exeter-River",
+    "asset": "momentum",
+    "momentum": {
+      "lookback": 126,
+      "skip": 21,
+      "frequency": "monthly",
+      "buffer": 0,
+      "weakness": {
+        "short": 21,
+        "long": 63,
+        "frequency": "weekly"
+      },
+      "longBond": {
+        "series": "DGS30",
+        "lag": 1,
+        "lookback": 126,
+        "onBp": 50,
+        "offBelowBp": 40
+      },
+      "method": "combined",
+      "lookbackVote": true
+    },
+    "bearGateEnabled": true,
+    "bearGateMethod": "ensemble",
+    "revisionZeroGateReleaseEnabled": true,
+    "drawdownGateEnabled": false,
+    "cccStressBlueLimitEnabled": true,
+    "cccAboveBbConfirmEnabled": true,
+    "cccStressBbReleaseEnabled": true,
+    "gfsiAboveCapEnabled": true,
+    "blueCappedCompareEnabled": true,
+    "baseExposure": 3,
+    "band": 0.1,
+    "costMultiplier": 1,
+    "allowSynthetic": true,
+    "rules": [
+      {
+        "id": "red",
+        "action": "flat",
+        "value": 0,
+        "days": 30,
+        "priority": 99
+      },
+      {
+        "id": "red_ad",
+        "action": "flat",
+        "value": 0,
+        "days": 30,
+        "priority": 99
+      },
+      {
+        "id": "blue",
+        "action": "blue_ladder",
+        "value": 3,
+        "days": 40,
+        "priority": 95,
+        "steps": 10,
+        "onlyIfNotLower": true,
+        "asset": "inherit"
+      },
+      {
+        "id": "blue_soft",
+        "action": "ignore",
+        "value": 1,
+        "days": 20,
+        "priority": 20
+      },
+      {
+        "id": "yellow",
+        "action": "flat",
+        "value": 0,
+        "unlock": {
+          "tdcEnabled": true,
+          "tdcThreshold": 60,
+          "priceEnabled": true,
+          "repairPct": 3,
+          "blueEnabled": true
+        },
+        "priority": 95
+      },
+      {
+        "id": "ccc_top",
+        "action": "scale",
+        "value": 0.7,
+        "days": 63,
+        "priority": 60,
+        "stackWithCredit": true
+      },
+      {
+        "id": "ccc_bot",
+        "action": "ignore",
+        "value": 1,
+        "days": 20,
+        "priority": 40
+      },
+      {
+        "id": "ccc_stress",
+        "action": "scale",
+        "value": 0.25,
+        "days": 1,
+        "priority": 90
+      },
+      {
+        "id": "ccc_above",
+        "action": "scale",
+        "value": 0.5,
+        "days": 1,
+        "priority": 80
+      },
+      {
+        "id": "triangle",
+        "action": "scale",
+        "value": 4,
+        "days": 34,
+        "priority": 99
+      },
+      {
+        "id": "gfsi",
+        "action": "scale",
+        "value": 4,
+        "days": 53,
+        "priority": 94
+      }
+    ],
+    "start": "2007-01-03",
+    "end": "2026-10-22",
+    "financingAnnualRate": 0.05,
+    "ensemble": {
+      "id": "river-16",
+      "scale": 0.75
+    }
+  },
+  "replay": {
+    "start": "2026-12-14",
+    "through": "2026-12-21",
+    "days": 5,
+    "baseline": "2026-10-22",
+    "sourceStrategyId": "custom-exeter-15c"
+  },
+  "seed": {
+    "date": "2026-12-14",
+    "nav": 0.8885891181885534,
+    "holdings": [
+      [
+        "TQQQ",
+        0.3420629661125654
+      ]
+    ],
+    "cash": 0.6579370338874345
+  },
+  "setsSHA256": "dc9f066c27ea59302beb3cc1624e035f2cff3933acf905c7a9fd217d39e5b591",
+  "signalThrough": "2026-12-18",
+  "signalSources": {
+    "bestWeights": "82f6dd78dc5607e8a1e66ab69dcc0bbb34e55a88",
+    "credit": "d292fd3b62ea3ab8c080e99e0052c942895196c7",
+    "gfsi": "f9175cd381b1e80610e4daec9530591888db109c"
+  },
+  "inputHash": "0956954111bac90577ce268312789641f116a7e65ba7cb401ab7ed77e707a77c",
+  "backtest": {
+    "range": {
+      "start": "2007-01-03",
+      "end": "2026-12-21"
+    },
+    "metrics": {
+      "cagr": 0.6287555997829268,
+      "mdd": -0.31397421236324496,
+      "sharpe": 1.539954909116675,
+      "vol": 0.3592516587811031,
+      "mult": 16965.944753505595,
+      "turn_yr": 5.892396745417703,
+      "drawdown": {
+        "value": -0.31397421236324496,
+        "peakDate": "2024-12-16",
+        "troughDate": "2025-04-08",
+        "peakNav": 3724.7029209405528,
+        "troughNav": 2555.2422550511646,
+        "recoveryDate": "2025-06-03"
+      }
+    }
+  },
+  "initialTarget": {
+    "configVersion": "5a683257fde2ee91552d3f26c645ce1319a26061c82ae1253b9ee7a91eb856c0",
+    "signalDate": "2026-12-18",
+    "weights": {
+      "TQQQ": 0.7325487662242302,
+      "BIL": 0.26745123377576985
+    },
+    "selection": "QQQ",
+    "state": "16 套平均 2.93×，乘 0.75",
+    "reasons": [
+      "16 套参数平均：16 套信号参数各按同一份规则算出目标，等权平均 2.93×，乘仓位系数 0.75 后目标 2.2× 底层敞口，其余持有 BIL。",
+      "各套目标：11 套 4×（GFSI · 抄底仓位）；2 套 1.44×（GFSI · 抄底仓位 · CCC压力位蓝点限制）；3 套 0×（黄点预警）。",
+      "选品方法 综合方法。 月度动量（2026-12-01）选 QQQ，QQQ -7.262631%，SOXX -21.979052%，回看投票 SOXX 0/5。 相对走弱未触发。 DGS30 过滤关闭，2026-12-17 较 2026-06-18 变动 48 bp。 动量选品结果 QQQ。",
+      "熊市闸门乘数 0.527778，只作用于按常态持有的几套；抄底的几套不受影响。",
+      "BB 利差 2.22%，200 日均线 1.7986%，10 日均线 2.253%。各套的 CCC 高于均线信号和压力封顶按这组读数确认或解除。"
+    ],
+    "ensemble": {
+      "scale": 0.75,
+      "mean": 2.93019506489692,
+      "count": 16,
+      "groups": [
+        {
+          "state": "GFSI · 抄底仓位",
+          "exposure": 4,
+          "members": [
+            1,
+            4,
+            5,
+            6,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ]
+        },
+        {
+          "state": "GFSI · 抄底仓位 · CCC压力位蓝点限制",
+          "exposure": 1.4415605191753598,
+          "members": [
+            7,
+            9
+          ]
+        },
+        {
+          "state": "黄点预警",
+          "exposure": 0,
+          "members": [
+            2,
+            3,
+            8
+          ]
+        }
+      ]
+    },
+    "bottomEntries": [
+      "gfsi 2026-11-20",
+      null,
+      null,
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      null,
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20"
+    ],
+    "observedAt": "2026-12-22T14:40:00Z"
+  },
+  "hindsight": "16 套参数以 2026-12-22 抽取，此前数据已经看过，登记以前的表现不是独立检验。"
+}

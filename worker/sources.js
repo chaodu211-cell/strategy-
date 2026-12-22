@@ -209,7 +209,7 @@ async function loadCredit(fetchImpl,forceHead=false) {
   // latest reading and no further.
   const observedIndex=series.findLastIndex(row=>row.date<=observationDate);
   const rowThrough=series[observedIndex+1]?.date??series[observedIndex]?.date??null;
-  return{data,status,series,raw,rowThrough,verified:true,source:{id:'ccc-spread',name:'CCC 利差',repo:CREDIT_REPO,url:SOURCE_URLS.creditPage,repositoryURL:`https://github.com/${CREDIT_REPO}`,commitSHA:sha,observationDate,publishedAt:data.generated||status.generated,calendarDate:dates.at(-1),upstreamFetchOk:!failures.length,health:failures.length||head.error?'degraded':'healthy',warnings}};
+  return{data,status,series,raw,nasdaq:nas,rowThrough,verified:true,source:{id:'ccc-spread',name:'CCC 利差',repo:CREDIT_REPO,url:SOURCE_URLS.creditPage,repositoryURL:`https://github.com/${CREDIT_REPO}`,commitSHA:sha,observationDate,publishedAt:data.generated||status.generated,calendarDate:dates.at(-1),upstreamFetchOk:!failures.length,health:failures.length||head.error?'degraded':'healthy',warnings}};
 }
 
 function inputsRows(input) {
