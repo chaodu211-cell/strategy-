@@ -98,16 +98,19 @@
     if(a.blue!==b.blue&&b.blue!==undefined)return {key:'blue',title:`实心蓝点天数${b.blue>a.blue?'增加':'减少'}`,act:`分批${b.x>a.x?'加仓':'减仓'}`};
     return {key:'other',title:`${b.rule===null?'常态':RULE[b.rule]}的目标调整`,act:'随之调整'};
   }
+  // 目标没变的一套现在处于什么状态。
+  const keeps=b=>FLAT.includes(b.rule)?`因${RULE[b.rule]}空仓`:`${b.rule===null?'按常态持有':b.rule==='blue'?'按蓝点分批持有':BOTTOM.includes(b.rule)?'继续抄底':`因${RULE[b.rule]}减仓`}${b.cap?'但仍封顶':''} ${num(b.x)}×`;
   // 两个目标之间发生了哪几件事，每件事影响几套、把平均值拉动多少；按影响从大到小排。
   function causes(before,after){
     if(!before||!after)return null;
     const A=facts(before),B=facts(after),n=after.count,groups=new Map();
+    const kept=new Map();
     let same=0;
     B.forEach((b,i)=>{
       const a=A[i],delta=b.x-a.x,still=Math.abs(delta)<1e-9;
       // 抄底信号重新触发时目标不变，但会不看再平衡带、直接调到目标。
       const again=still&&['gfsi','triangle'].includes(b.rule)&&a.date&&b.date&&a.date!==b.date;
-      if(still&&!again){same++;return;}
+      if(still&&!again){same++;const k=keeps(b);kept.set(k,(kept.get(k)??0)+1);return;}
       const w=again?{key:'again:'+b.rule,title:`${RULE[b.rule]}再次触发`,date:b.date,act:'目标不变，直接调到目标'}:why(a,b,before.shared,after.shared);
       const g=groups.get(w.title)??{title:w.title,again,items:[],effect:0};
       g.items.push({...w,from:a.x,to:b.x,delta:delta/n});g.effect+=delta/n;groups.set(w.title,g);
@@ -132,7 +135,8 @@
         reading:dates.length?`信号日 ${dates[0]}${dates.length>1?` 至 ${dates.at(-1)}`:''}`:readings.length===1?readings[0]:'',tally:tally(items.map(x=>x.key))};
     }).sort(bySize);
     const [p,q]=[before.shared?.asset,after.shared?.asset];
-    return {before:before.mean,after:after.mean,list,same,asset:p&&q&&p!==q?`动量选品由 ${p} 换成 ${q}，多头标的随之更换`:''};
+    const rest=same?`${list.length?'其余 ':''}${same} 套目标没变：${[...kept].sort((x,y)=>y[1]-x[1]).map(([k,v])=>`${v} 套${k}`).join('，')}。`:'';
+    return {before:before.mean,after:after.mean,list,same,rest,asset:p&&q&&p!==q?`动量选品由 ${p} 换成 ${q}，多头标的随之更换`:''};
   }
   const effect=x=>Math.abs(x)<.005?'对平均的影响不到 0.01×':`平均 ${x>0?'+':'−'}${num(Math.abs(x))}×`;
   // brief 用于表格：省去读数和单套倍数。

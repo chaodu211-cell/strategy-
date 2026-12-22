@@ -85,6 +85,8 @@ assert.ok(full.cagr > .68 && full.cagr < .76 && full.mdd > -.37 && full.mdd < -.
     if (!p.rebalanced) continue;
     const c = S.causes(last.ensemble, p.ensemble);
     assert.equal(c.list.reduce((s, x) => s + x.count, c.same), 16, '每套恰好归入一条');
+    assert.ok(!/undefined|NaN|null/.test(c.rest));
+    assert.equal([...c.rest.matchAll(/[：，](\d+) 套/g)].reduce((s, m) => s + Number(m[1]), 0), c.same, c.rest);
     assert.equal(new Set(c.list.map(x => x.title)).size, c.list.length, '同一件事只写一条');
     assert.ok(Math.abs(c.list.reduce((s, x) => s + x.effect, 0) - (c.after - c.before)) < 1e-9, '各条影响之和等于平均值的变化');
     for (const x of c.list) assert.ok(!/的目标调整|undefined|NaN|null|（）/.test(S.causeText(x)), p.signalDate + ' 未说明原因：' + S.causeText(x));

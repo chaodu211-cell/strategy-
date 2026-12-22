@@ -341,9 +341,9 @@ function ensembleReasons(s){
   // 和上次真正调仓的目标比，说明是什么让哪几套变了。
   const moved=s.traded?.ensemble&&s.traded.signalDate<s.signalDate?StrategyCopy.causes(s.traded.ensemble,s.ensemble):null;
   if(moved){
-    html+=`<p class="reason-group-title">与上次调仓的目标（信号日 ${escapeHTML(s.traded.signalDate)}）相比</p>`;
-    html+=moved.list.length?`<p>16 套平均 <b>${x2(moved.before)} → ${x2(moved.after)}</b></p><ol class="px-causes">${moved.list.map(c=>`<li>${escapeHTML(StrategyCopy.causeText(c))}。</li>`).join('')}</ol>`:'<p>16 套的目标都没有变。</p>';
-    html+=`<p class="px-meta">${StrategyCopy.SETS}</p>`;
+    html+=`<p class="reason-group-title">下一次收盘的目标变化（信号日 ${escapeHTML(s.signalDate)}，对比上次调仓的 ${escapeHTML(s.traded.signalDate)}）</p>`;
+    html+=moved.list.length?`<p>16 套平均 <b>${x2(moved.before)} → ${x2(moved.after)}</b></p><ol class="px-causes${moved.list.length===1?' single':''}">${moved.list.map(c=>`<li>${escapeHTML(StrategyCopy.causeText(c))}。</li>`).join('')}</ol>`:'<p>16 套的目标都没有变。</p>';
+    html+=`<p class="px-meta">${escapeHTML(moved.rest)}${StrategyCopy.SETS}这是目标，还没有成交；收盘时偏离超过再平衡带 ${StrategyCopy.num((s.configSnapshot?.band??.05)*100)} 个百分点，或有新的抄底信号，才会调仓。</p>`;
   }
   html+=`<p class="reason-group-title">${count} 套各自的结果</p>`;
   html+=rows.map(r=>reasonCard(`${r.count} 套 ${r.exposure}`,`占 ${r.count}/${count}`,`${r.state}。`,r.exposure==='0×'?'muted':'active')).join('');

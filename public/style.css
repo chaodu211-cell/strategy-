@@ -108,3 +108,4 @@
 .table-scroll,.custom-rule-scroll{position:relative}
 
 .px-causes{margin:8px 0;padding-left:1.4em}.px-causes li{margin:6px 0;line-height:1.65;overflow-wrap:anywhere}.px-causes small{color:#76827d}
+.px-causes.single{list-style:none;padding-left:0}

@@ -78,8 +78,8 @@
     const asset=c.asset?c.asset+'。':'';
     const direct=c.list.some(x=>x.again)||(pre&&Math.abs(pre.gap)<=band+1e-12);
     return `<p>和上次调仓的目标（信号日 ${esc(ref.point.signalDate)}）相比，16 套平均 <b>${num(c.before)}× → ${num(c.after)}×</b>，乘 ${num(scale)} 后目标 ${num(c.before*scale)}× → ${num(c.after*scale)}×。${esc(asset)}</p>`+
-      `<ol class="px-causes">${c.list.map(x=>`<li>${esc(S.causeText(x))}。</li>`).join('')}</ol>`+
-      `<p class="px-meta">${c.same?`其余 ${c.same} 套目标没变。`:''}${S.SETS}${pre?`调仓前 ${esc(pre.symbol)} 约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}%，`:''}${direct?'有新的抄底信号，不看再平衡带直接调仓':`偏离超过再平衡带 ${num(band*100)} 个百分点，收盘调仓`}，敞口约 ${num(exA)}× → ${num(exB)}×。</p>`;
+      `<ol class="px-causes${c.list.length===1?' single':''}">${c.list.map(x=>`<li>${esc(S.causeText(x))}。</li>`).join('')}</ol>`+
+      `<p class="px-meta">${esc(c.rest)}${S.SETS}${pre?`调仓前 ${esc(pre.symbol)} 约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}%，`:''}${direct?'有新的抄底信号，不看再平衡带直接调仓':`偏离超过再平衡带 ${num(band*100)} 个百分点，收盘调仓`}，敞口约 ${num(exA)}× → ${num(exB)}×。</p>`;
   }
   // 自定义策略（Exeter）：识别获胜规则、压力封顶及其他规则的当前状态。
   function custom(point,config){
