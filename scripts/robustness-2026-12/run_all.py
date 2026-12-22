@@ -81,6 +81,7 @@ JOBS = {
     'x4_final': (['x2_variants'], 4, []),
     'x5_facts': (['e1_compare'], 1, []),
     'x6_ccc_oos': (['a1_dump.mjs'], 1, []),
+    'x7_gfsi_drop': (['a1_dump.mjs'], 4, []),
 }
 
 

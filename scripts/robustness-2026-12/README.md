@@ -82,4 +82,4 @@ python3 tables.py && python3 figs.py
 | D7 自助，D8 简单策略，D9 尾部 | `d7_boot`、`d89` |
 | E1 账本 | `e1_replay.mjs`、`e1_compare`、`e1b_dec`、`e1_div` |
 | E2 上游断更 | `e2_stale` |
-| 方案外 | `b10_solo` 单族事件研究、`d1b_split` 标定窗前后、`x1_noise` 输入噪声、`x2_variants` 候选改法与折扣叠加、`x3_red` 红点前后差的来源、`x4_final` 未来几年的分布、`x5_facts` 候选改法在基准上的成绩与 CCC 断供、`x6_ccc_oos` CCC 规则样本外 |
+| 方案外 | `b10_solo` 单族事件研究、`d1b_split` 标定窗前后、`x1_noise` 输入噪声、`x2_variants` 候选改法与折扣叠加、`x3_red` 红点前后差的来源、`x4_final` 未来几年的分布、`x5_facts` 候选改法在基准上的成绩与 CCC 断供、`x6_ccc_oos` CCC 规则样本外、`x7_gfsi_drop` GFSI 换成单纯跌幅规则 |
