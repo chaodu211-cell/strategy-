@@ -83,13 +83,14 @@ assert.ok(full.cagr > .68 && full.cagr < .76 && full.mdd > -.37 && full.mdd < -.
   let last = points[0], trades = 0;
   for (const p of points.slice(1)) {
     if (!p.rebalanced) continue;
-    const c = S.causes(last.ensemble, p.ensemble), sets = c.list.flatMap(x => x.members).concat(c.same);
-    assert.deepEqual(sets.sort((x, y) => x - y), Array.from({length: 16}, (_, i) => i + 1), '每套恰好归入一条');
+    const c = S.causes(last.ensemble, p.ensemble);
+    assert.equal(c.list.reduce((s, x) => s + x.count, c.same), 16, '每套恰好归入一条');
+    assert.equal(new Set(c.list.map(x => x.title)).size, c.list.length, '同一件事只写一条');
     assert.ok(Math.abs(c.list.reduce((s, x) => s + x.effect, 0) - (c.after - c.before)) < 1e-9, '各条影响之和等于平均值的变化');
-    for (const x of c.list) assert.ok(x.text && !/的目标调整|undefined|NaN|null/.test(x.text), p.signalDate + ' 未说明原因：' + x.text);
+    for (const x of c.list) assert.ok(!/的目标调整|undefined|NaN|null|（）/.test(S.causeText(x)), p.signalDate + ' 未说明原因：' + S.causeText(x));
     // Ledger points recorded before per-set facts existed are explained from their states alone.
     const bare = e => {const {members, shared, ...rest} = e; return rest;}, old = S.causes(bare(last.ensemble), bare(p.ensemble));
-    assert.ok(old.list.every(x => !/undefined|NaN|null/.test(x.text)), p.signalDate);
+    assert.ok(old.list.every(x => !/undefined|NaN|null|（）/.test(S.causeText(x))), p.signalDate);
     last = p; trades++;
   }
   assert.ok(trades > 400);

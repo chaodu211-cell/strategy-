@@ -76,11 +76,10 @@
     if(!c?.list.length)return null;
     const pre=preTrade(point,previous),exA=exposure(pre?pre.weights:ref.point.weights).value,exB=exposure(point.weights).value,scale=point.ensemble.scale;
     const asset=c.asset?c.asset+'。':'';
-    const sets=list=>`第 ${list.join('、')} 套`;
-    const direct=c.list.some(x=>!x.sign)||(pre&&Math.abs(pre.gap)<=band+1e-12);
-    return `<p>与上次调仓的目标（信号日 ${esc(ref.point.signalDate)}）相比，16 套平均 <b>${num(c.before)}× → ${num(c.after)}×</b>，乘 ${num(scale)} 后目标 ${num(c.before*scale)}× → ${num(c.after*scale)}×。${esc(asset)}</p>`+
-      `<ol class="px-causes">${c.list.map(x=>`<li>${esc(S.causeText(x))}。<small>${esc(sets(x.members))}</small></li>`).join('')}</ol>`+
-      `<p class="px-meta">CCC 分位等读数按上游现用口径；各套的门槛和窗口不同，所以不会同时越线。${c.same.length?`${c.same.length} 套目标没变（${esc(sets(c.same))}）。`:''}${pre?`调仓前 ${esc(pre.symbol)} 约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}%，`:''}${direct?'有套数新进入抄底，不看再平衡带直接调仓':`偏离超过再平衡带 ${num(band*100)} 个百分点，收盘调仓`}，敞口约 ${num(exA)}× → ${num(exB)}×。</p>`;
+    const direct=c.list.some(x=>x.again)||(pre&&Math.abs(pre.gap)<=band+1e-12);
+    return `<p>和上次调仓的目标（信号日 ${esc(ref.point.signalDate)}）相比，16 套平均 <b>${num(c.before)}× → ${num(c.after)}×</b>，乘 ${num(scale)} 后目标 ${num(c.before*scale)}× → ${num(c.after*scale)}×。${esc(asset)}</p>`+
+      `<ol class="px-causes">${c.list.map(x=>`<li>${esc(S.causeText(x))}。</li>`).join('')}</ol>`+
+      `<p class="px-meta">${c.same?`其余 ${c.same} 套目标没变。`:''}${S.SETS}${pre?`调仓前 ${esc(pre.symbol)} 约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}%，`:''}${direct?'有新的抄底信号，不看再平衡带直接调仓':`偏离超过再平衡带 ${num(band*100)} 个百分点，收盘调仓`}，敞口约 ${num(exA)}× → ${num(exB)}×。</p>`;
   }
   // 自定义策略（Exeter）：识别获胜规则、压力封顶及其他规则的当前状态。
   function custom(point,config){
@@ -132,7 +131,7 @@
   // 多套平均（Exeter-River）：平均值 → 仓位系数，再列每种结果有几套。
   function averaged(point){
     const {ensemble}=point,reasons=point.reasons||[],find=pre=>reasons.find(t=>t.startsWith(pre)),x=ensemble.scale*ensemble.mean;
-    const used=root.StrategyCopy.groupRows(ensemble).map(r=>card(`${r.count} 套：目标 ${r.exposure}`,`${r.state}。第 ${r.members} 套。`,`${r.count}/${ensemble.count}`)).join('');
+    const used=root.StrategyCopy.groupRows(ensemble).map(r=>card(`${r.count} 套：目标 ${r.exposure}`,`${r.state}。`,`${r.count}/${ensemble.count}`)).join('');
     const context=[find('选品方法')?.replace(/^选品方法 [^。]*。\s*/,'动量选品：'),find('熊市闸门'),find('盈利修正'),find('BB 利差'),find('目标不变，实际资金权重偏离')].filter(Boolean).map(tidy);
     return {nodes:[{label:`${ensemble.count} 套平均`,value:num(ensemble.mean)+'×'},{label:`乘仓位系数 ${num(ensemble.scale)}`,value:num(x)+'×'}],used,skipped:'',context,
       reason:`${ensemble.count} 套平均 ${num(ensemble.mean)}×，乘 ${num(ensemble.scale)} 后 ${num(x)}×`,target:x};

@@ -342,10 +342,11 @@ function ensembleReasons(s){
   const moved=s.traded?.ensemble&&s.traded.signalDate<s.signalDate?StrategyCopy.causes(s.traded.ensemble,s.ensemble):null;
   if(moved){
     html+=`<p class="reason-group-title">与上次调仓的目标（信号日 ${escapeHTML(s.traded.signalDate)}）相比</p>`;
-    html+=moved.list.length?`<p>16 套平均 <b>${x2(moved.before)} → ${x2(moved.after)}</b></p><ol class="px-causes">${moved.list.map(c=>`<li>${escapeHTML(StrategyCopy.causeText(c))}。<small>第 ${c.members.join('、')} 套</small></li>`).join('')}</ol>`:'<p>16 套的目标都没有变。</p>';
+    html+=moved.list.length?`<p>16 套平均 <b>${x2(moved.before)} → ${x2(moved.after)}</b></p><ol class="px-causes">${moved.list.map(c=>`<li>${escapeHTML(StrategyCopy.causeText(c))}。</li>`).join('')}</ol>`:'<p>16 套的目标都没有变。</p>';
+    html+=`<p class="px-meta">${StrategyCopy.SETS}</p>`;
   }
   html+=`<p class="reason-group-title">${count} 套各自的结果</p>`;
-  html+=rows.map(r=>reasonCard(`${r.count} 套 ${r.exposure}`,`占 ${r.count}/${count}`,`${r.state}。第 ${r.members} 套。`,r.exposure==='0×'?'muted':'active')).join('');
+  html+=rows.map(r=>reasonCard(`${r.count} 套 ${r.exposure}`,`占 ${r.count}/${count}`,`${r.state}。`,r.exposure==='0×'?'muted':'active')).join('');
   const context=[];
   const momentum=find('选品方法');if(momentum)context.push(tidyNumbers(momentum.replace(/^选品方法 /,'动量选品（').replace(/。 /,'）：').replace(/\s+/g,' ')));
   for(const prefix of ['熊市闸门','盈利修正'])if(find(prefix))context.push(tidyNumbers(find(prefix)));
