@@ -1,5 +1,7 @@
 """摸底：在「16 套平均」上逐个改模块、倍数、窗口、开关，按五种情形评分，不看回测好不好看。
-每条都和「16 套平均直接缩仓到同样风险」比；另分前后两段看。这里只用来挑候选，正式对照在 imp_main.py。"""
+每条都和「16 套平均直接缩仓到同样风险」比；另分前后两段看。这里只用来挑候选，正式对照在 imp_main.py。
+python3 imp_scan.py         跑（4 核约 4 分钟）并打印排名
+python3 imp_scan.py show    只用已有结果打印排名"""
 
 import sys, time
 import multiprocessing as mp
@@ -146,10 +148,34 @@ def work(a):
     return np.array(out)
 
 
+def show():
+    X = np.load(W + '/imp_scan.npy')
+    rows = [len(NAMES2) * len(FF) + i for i in range(len(GA))]
+
+    def edge(v, line=-0.5, seg='full'):
+        q, m = sc(X, v, line, seg)
+        return q, m, m - same_risk(X, rows, q, line, seg)[0]
+
+    b1, b75 = edge(0), edge(1)
+    res = []
+    for i, n in enumerate(NAMES2):
+        a, b = edge(i * 2), edge(i * 2 + 1)
+        h = [edge(i * 2 + 1, seg=s)[2] - edge(1, seg=s)[2] for s in ('one', 'two')]
+        l = edge(i * 2 + 1, -0.4)[2] - edge(1, -0.4)[2]
+        per = [tails(X, i * 2 + 1, w) - tails(X, 1, w) for w in range(5)]
+        res.append((b[2] - b75[2], n, a[2] - b1[2], b, h, l, per))
+    print(f'共 {len(NAMES2) - 1 - len(SLV)} 种改法，另有 {len(SLV)} 种闲钱放法。同样风险下，五年年化中位比「16 套平均直接缩仓」多几个百分点')
+    print('改法 | ×0.75 | 满仓 | 只抽前半 只抽后半 | 按破 −40% 算 | ×0.75 时破 −50%、年化中位 | 五种情形里破 −50% 的变化')
+    for e, n, a, b, h, l, per in sorted(res, reverse=True):
+        print(f'{n:16s} {e*100:+5.1f} | {a*100:+5.1f} | {h[0]*100:+5.1f} {h[1]*100:+5.1f} | {l*100:+5.1f} | {b[0]:5.1%} {b[1]:.1%} | ' + ' '.join(f'{x*100:+5.1f}' for x in per))
+
+
 if __name__ == '__main__':
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
-    t = time.time()
-    with mp.Pool(4) as P:
-        X = np.concatenate(P.map(work, [(k, 5) for k in range(n // 5)], chunksize=1))
-    np.save(W + '/imp_scan.npy', X)
-    print(X.shape, '%.0f 秒' % (time.time() - t))
+    if sys.argv[1:] != ['show']:
+        n = int(sys.argv[1]) if len(sys.argv) > 1 else 240
+        t = time.time()
+        with mp.Pool(4) as P:
+            X = np.concatenate(P.map(work, [(k, 5) for k in range(n // 5)], chunksize=1))
+        np.save(W + '/imp_scan.npy', X)
+        print(X.shape, '%.0f 秒' % (time.time() - t))
+    show()

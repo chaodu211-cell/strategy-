@@ -2,6 +2,7 @@
 
 结论见 [`report.md`](../../docs/robustness-2026-12/report.md)，事先写定的检验方案见 [`plan.md`](../../docs/robustness-2026-12/plan.md)。
 优化方案见 [`optimize.md`](../../docs/robustness-2026-12/optimize.md)，它的候选和验收标准见 [`optimize-plan.md`](../../docs/robustness-2026-12/optimize-plan.md)。
+少损失一点年化的办法见 [`improve.md`](../../docs/robustness-2026-12/improve.md)，它的候选和验收标准见 [`improve-plan.md`](../../docs/robustness-2026-12/improve-plan.md)。
 这里的脚本只读 `strategy-` 和四个上游仓库，不改登记策略、账本和面板。
 
 ## 怎么跑
@@ -25,7 +26,7 @@ python3 tables.py && python3 figs.py
 ```
 
 - `fetch.py` 下载公开数据；已有的文件会跳过。成分股原始行情由 best-weights 自己的脚本下载，在副本里跑，不动原仓库；这一步只在写报告时跑过一次，没有重测。
-- `run_all.py` 按依赖跑全部检验，4 核约 25 分钟（报告部分约 14 分钟，优化方案 `opt_` 部分约 10 分钟），日志在 `$EXETER_ROB/work/logs/`。只跑几个：`python3 run_all.py c2 d456`（不会自动补跑依赖）。
+- `run_all.py` 按依赖跑全部检验，4 核约 32 分钟（报告部分约 14 分钟，优化方案 `opt_` 部分约 10 分钟，少损失年化 `imp_` 部分约 7 分钟），日志在 `$EXETER_ROB/work/logs/`。只跑几个：`python3 run_all.py c2 d456`（不会自动补跑依赖）。
 - `tables.py` 和 `figs.py` 用结果文件重写 `docs/robustness-2026-12/` 里的 `tables.md`、`raw.txt`（各脚本的原始输出）和 `figs/`。图要用字体 WenQuanYi Zen Hei。
 - `a7_panels`、`a7_gfsi`、`a7_ev2`、`e1_div` 读 git 历史或证据快照，浅克隆要先 `git fetch --unshallow`。
 
@@ -99,3 +100,16 @@ python3 tables.py && python3 figs.py
 | 和网站引擎对数 | `opt_check`、`opt_site`（用到 `opt_site.mjs`） |
 
 `opt_now` 会重写 `docs/robustness-2026-12/optimize-sets.json`，种子固定，内容不变。
+
+## 少损失一点年化：对应的脚本
+
+| 内容 | 脚本 |
+|---|---|
+| 公共部分：前后两段分开抽、闲钱放别的资产 | `imp` |
+| 写方案之前的摸底 | `imp_diag`、`imp_scan`（58 种改法） |
+| 正式对照与验收，换种子复核 | `imp_main`、`imp_judge`（参数 `202`、`203`） |
+| 1996–2006 年 | `imp_old` |
+| 真实持仓逐日重放，各档系数的成绩、逐年、最新目标 | `imp_exact`、`imp_facts` |
+| 黄金和国债单独看 1969–2006 年（方案外） | `imp_long` |
+
+`python3 figs.py 6` 只画第 6 张图。

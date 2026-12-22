@@ -116,15 +116,37 @@ def closes(k, D):
     return s[s.index <= i[-1]], i
 
 
+FUNDS = 'RYMFX AQMIX WTMF ABYIX PQTIX DBMF KMLM CTA'.split()  # 管理期货：当时已经存在的取平均
+LEV = dict(UGL=('GLD', 2), TYD=('IEF', 3))  # 上市前用 倍数 × 标的 − 融资 − 年费 1% 合成
+
+
+def asset(D, k):
+    """→ 日超额收益（相对 BIL）、判断趋势用的价格、打折时按哪条序列的平均超额打"""
+    rb = np.nan_to_num(D.rb)
+    p, i = None, pd.DatetimeIndex(D.dates)
+    raw = lambda c: closes(c, D)[0].reindex(i).ffill(limit=5).pct_change(fill_method=None).values
+    if k == 'MF':
+        x = np.array([raw(c) for c in FUNDS])
+        n = np.isfinite(x).sum(0)
+        e = np.where(n > 0, np.nansum(x, 0) / np.maximum(n, 1) - rb, 0)
+        return e, pd.Series(np.cumprod(1 + e + rb), i), e
+    x = raw(k)
+    if k in LEV:
+        b, m = LEV[k]
+        h = np.nan_to_num(raw(b) - rb)
+        return np.where(np.isfinite(x), x - rb, m * h - 0.01 / 252), closes(b, D)[0], m * h
+    e = np.where(np.isfinite(x), x - rb, 0)
+    return e, closes(k, D)[0], e
+
+
 def sleeve(D, parts, rule='静态', keep=1.0):
     """闲钱的超额日收益（相对 BIL）与换手。parts = {代码: 份额}；rule = 静态 / MA200 / MOM252，信号日收盘判断、次日收盘成交。
     keep = 历史平均超额保留几成（1 = 照旧，0.5 = 打对折，0 = 没有超额，只剩波动和相关性）"""
     rb = np.nan_to_num(D.rb)
+    i = pd.DatetimeIndex(D.dates)
     o, w0 = np.zeros(D.n), np.zeros((D.n, len(parts)))
     for a, (k, w) in enumerate(parts.items()):
-        p, i = closes(k, D)
-        x = p.reindex(i).ffill(limit=5).pct_change(fill_method=None).values
-        e = np.where(np.isfinite(x), x - rb, 0)
+        e, p, h = asset(D, k)
         n = int(rule[2:]) if rule.startswith('MA') else int(rule[3:]) if rule.startswith('MOM') else 0
         f = p * 0 + 1.0
         if rule.startswith('MA'):
@@ -138,7 +160,7 @@ def sleeve(D, parts, rule='静态', keep=1.0):
         s = D.start + 1
         g = f * e
         on = f[s:] > 0
-        g[s:] -= (1 - keep) * (g[s:][on].mean() if on.any() else 0) * on
+        g[s:] -= (1 - keep) * (h[s:][on].mean() if on.any() else 0) * on
         o += w * g
         w0[:, a] = w * f
     turn = np.abs(np.diff(w0, axis=0, prepend=w0[:1])).sum(1)

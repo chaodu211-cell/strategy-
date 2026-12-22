@@ -1,11 +1,13 @@
 """报告用图，数据全部来自 $EXETER_ROB/work/*.json，写到 docs/robustness-2026-12/figs。
 
 字体用 WenQuanYi Zen Hei（它没有 U+2212，所以图里的负号写成 -）。
+python3 figs.py 6 只画第 6 张。
 """
 
 import datetime as dt
 import json
 import os
+import sys
 
 import matplotlib
 
@@ -18,7 +20,7 @@ from paths import REPO, ROB
 
 OUT = REPO + '/docs/robustness-2026-12/figs'
 os.makedirs(OUT, exist_ok=True)
-BLUE, ORANGE, GRAY, INK2, GRID = '#257de0', '#f47230', '#a3a3a3', '#666666', '#e7e7e7'
+BLUE, ORANGE, VIOLET, GRAY, INK2, GRID = '#257de0', '#f47230', '#7a5bd0', '#a3a3a3', '#666666', '#e7e7e7'
 DASH = (0, (4, 2.7))
 plt.rcParams.update(
     {
@@ -243,6 +245,42 @@ def fig_optimize():
     save(fig, '5-缩仓与取平均')
 
 
-for draw in (fig_sharpe, fig_split, fig_ledger, fig_oat, fig_optimize):
-    draw()
+def fig_improve():
+    t = load('imp_judge_202')['table']
+    F = (0.75, 0.8, 0.85, 0.9, 0.95, 1.0)
+    at = lambda n: (t[n]['q'] * 100, t[n]['g'] * 100)
+    old = np.array([at(f'P + BIL ×{f}') for f in F])
+    new = np.array([at(f'P + s2（超额 50%） ×{f}') for f in F])
+    ex = at('Exeter 现行')
+    fig, ax = axes(9, 5.2)
+    ax.spines['left'].set_visible(True)
+    ax.grid(color=GRID)
+    for z, color in ((old, ORANGE), (new, VIOLET)):
+        ax.plot(*z.T, color=color, lw=2, solid_capstyle='round', zorder=2)
+        ax.plot(*z.T, 'o', ms=8, color=color, mec='white', mew=2, zorder=3)
+    ax.plot(*ex, 'o', ms=10, color=BLUE, mec='white', mew=2, zorder=3)
+    ax.plot(*new[2], 'o', ms=16, mfc='none', mec=VIOLET, mew=1.5, zorder=3)
+    for f, (x, y) in zip(F, new):
+        ax.text(x - 0.45, y + 0.55, f'×{f:g}', fontsize=10.5, ha='right', va='bottom', fontweight='bold' if f == 0.85 else 'normal')
+    ax.text(old[0][0] + 0.55, old[0][1] - 0.5, 'Exeter-River（×0.75）', fontsize=10.5, va='top')
+    ax.text(old[-1][0] + 0.6, old[-1][1] - 0.2, '16 套平均，\n闲钱放 BIL', fontsize=10.5, va='top')
+    ax.text(new[-1][0] + 0.6, new[-1][1] + 0.2, '16 套平均，\n闲钱放黄金和国债', fontsize=10.5, va='bottom')
+    ax.text(ex[0], ex[1] - 1.0, 'Exeter', fontsize=10.5, ha='center', va='top')
+    ax.set_xlim(0, 30)
+    ax.set_ylim(40, 64)
+    ax.set_xticks(range(0, 31, 5))
+    ax.set_xticklabels([f'{x}%' for x in range(0, 31, 5)])
+    ax.set_yticks(range(40, 65, 5))
+    ax.set_yticklabels([f'{y}%' for y in range(40, 65, 5)])
+    ax.set_xlabel('五年内回撤破 -50% 的机会')
+    ax.set_ylabel('五年年化（中位）')
+    sub = '六个点是系数 0.75 到 1。黄金和国债的历史超额只按一半算。360 组随机参数 × 五种情形，已计执行摩擦'
+    title(ax, '换闲钱把线抬高 2 个百分点，剩下的要靠提高系数', sub)
+    save(fig, '6-闲钱与系数')
+
+
+DRAW = (fig_sharpe, fig_split, fig_ledger, fig_oat, fig_optimize, fig_improve)
+for k, draw in enumerate(DRAW, 1):
+    if not sys.argv[1:] or str(k) in sys.argv[1:]:
+        draw()
 print('写好', sorted(os.listdir(OUT)))

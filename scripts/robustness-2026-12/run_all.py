@@ -1,6 +1,6 @@
 """按依赖把全部检验跑一遍，日志写到 $EXETER_ROB/work/logs。先跑一次 fetch.py 下载数据。
 
-python3 run_all.py            跑全部（4 核约 25 分钟，其中 opt_ 约 10 分钟）
+python3 run_all.py            跑全部（4 核约 32 分钟，其中 opt_ 约 10 分钟、imp_ 约 7 分钟）
 python3 run_all.py c2 d456    只跑这几个（不自动补跑依赖）
 """
 
@@ -101,6 +101,17 @@ JOBS = {
     'opt_pub': (['a1_dump.mjs', 'bw_build'], 1, []),
     'opt_late': (['a1_dump.mjs', 'bw_build'], 1, []),
     'opt_facts': (['opt_rec', 'opt_rec 1y'], 1, []),
+    # 少损失一点年化：摸底，正式对照（202），换种子复核（203）
+    'imp_diag': (['a1_dump.mjs', 'bw_build'], 1, []),
+    'imp_scan': (['a1_dump.mjs', 'bw_build'], 4, []),
+    'imp_main 202': (['a1_dump.mjs', 'bw_build'], 4, ['202']),
+    'imp_judge 202': (['imp_main 202'], 1, ['202']),
+    'imp_main 203': (['a1_dump.mjs', 'bw_build'], 4, ['203']),
+    'imp_judge 203': (['imp_main 203'], 1, ['203']),
+    'imp_old': (['a1_dump.mjs'], 1, []),
+    'imp_exact': (['a1_dump.mjs', 'bw_build'], 1, []),
+    'imp_facts': (['a1_dump.mjs', 'bw_build'], 1, []),
+    'imp_long': ([], 1, []),
 }
 
 

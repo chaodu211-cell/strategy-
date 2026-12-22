@@ -8,14 +8,14 @@ def series(k):
     return pd.read_csv(Y + f'yahoo/{k}.csv', index_col=0, parse_dates=True).adj
 
 
-def excess(k, rule):
+def excess(k, rule, m=1):
     s = series(k)
     x = s.reindex(D.i).ffill(limit=5).pct_change(fill_method=None).fillna(0).values
     f = np.ones(D.n)
     if rule:
         f = (s > s.rolling(200).mean()).astype(float).reindex(D.i).ffill(limit=5).fillna(0).values
         f = np.r_[0, 0, f[:-2]]
-    return f * np.where(x != 0, x - np.nan_to_num(D.rb), 0)
+    return f * np.where(x != 0, m * (x - np.nan_to_num(D.rb)) - (0.01 / 252 if m > 1 else 0), 0)  # m 倍产品：再扣年费 1%
 
 
 BOND, GOLD = 'VFITX', 'GOLDF'
@@ -40,6 +40,6 @@ if __name__ == '__main__':
             r = f * r0 + (1 - f) * rb
             idle = np.clip(1 - f * exp[np.maximum(np.arange(a + 1, b + 1) - 2, 0)] / 3, 0, 1)
             print(f'现行 ×{f} 闲钱放国库券：' + '%.1f%% / %.1f%% / %.2f' % tuple(u * v for u, v in zip(stat(r, y), (100, 100, 1))) + f'，平均闲置 {idle.mean():.0%}')
-            for rule in (0, 1):
-                z = r + idle * 0.5 * (excess(BOND, rule) + excess(GOLD, rule))[a + 1 : b + 1]
-                print(f'    一半中期国债一半黄金{"，跌破 200 日线就退出" if rule else ""}：' + '%.1f%% / %.1f%% / %.2f' % tuple(u * v for u, v in zip(stat(z, y), (100, 100, 1))))
+            for nm, rule, mb, mg in (('s1 一半中期国债一半黄金', 0, 1, 1), ('s2 跌破 200 日线就退出', 1, 1, 1), ('s3 三倍国债 + 两倍黄金，跌破 200 日线就退出', 1, 3, 2)):
+                z = r + idle * 0.5 * (excess(BOND, rule, mb) + excess(GOLD, rule, mg))[a + 1 : b + 1]
+                print(f'    {nm}：' + '%.1f%% / %.1f%% / %.2f' % tuple(u * v for u, v in zip(stat(z, y), (100, 100, 1))))
