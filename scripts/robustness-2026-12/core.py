@@ -66,7 +66,7 @@ BASE = dict(
     on_bond=1,
     on_vote=1,
     only_asset=-1,
-    # 优化候选用，默认关：封顶随时生效 1=抄底仓位 2=全部多头；网站现成的回撤闸
+    # 优化候选用，默认关：封顶随时生效 1=抄底仓位 2=全部多头 3=抄底以外的多头；网站现成的回撤闸
     cap_mode=0,
     dd_gate=0,
     dd_trig=0.2,
@@ -428,10 +428,16 @@ def _targets(
             if r not in (7, 8):
                 y = max(-3.0, min(3.0, y))
             if f_capcmp and f_cap:
-                if (stress[t] or cap_mode) and bx > cap[t] and not rel:
+                if (stress[t] or cap_mode in (1, 2)) and bx > cap[t] and not rel:
                     bx = cap[t]
                 if (
-                    (stress[t] or cap_mode == 2 or (cap_mode == 1 and r in (7, 8)) or (r == 8 and gf_nostress))
+                    (
+                        stress[t]
+                        or cap_mode == 2
+                        or (cap_mode == 1 and r in (7, 8))
+                        or (cap_mode == 3 and r not in (7, 8))
+                        or (r == 8 and gf_nostress)
+                    )
                     and y > cap[t]
                     and not rel
                 ):
@@ -452,7 +458,13 @@ def _targets(
             x = min(x, L)
         if (
             f_cap
-            and (stress[t] or cap_mode == 2 or (cap_mode == 1 and w in (2, 7, 8)) or (w == 8 and gf_nostress))
+            and (
+                stress[t]
+                or cap_mode == 2
+                or (cap_mode == 1 and w in (2, 7, 8))
+                or (cap_mode == 3 and w not in (2, 7, 8))
+                or (w == 8 and gf_nostress)
+            )
             and x > cap[t]
             and not rel
         ):
