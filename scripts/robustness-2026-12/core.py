@@ -66,6 +66,11 @@ BASE = dict(
     on_bond=1,
     on_vote=1,
     only_asset=-1,
+    # 优化候选用，默认关：封顶随时生效 1=抄底仓位 2=全部多头；网站现成的回撤闸
+    cap_mode=0,
+    dd_gate=0,
+    dd_trig=0.2,
+    dd_rec=0.1,
     # 执行
     cost_mult=1.0,
     fin_rate=0.05,
@@ -323,6 +328,11 @@ def _targets(
     f_cmp,
     f_gate,
     maxw,
+    cap_mode,
+    dd_gate,
+    dd_trig,
+    dd_rec,
+    rtool,
 ):
     """→ 目标敞口、赢家、抄底信号日（-1 无）、封顶是否生效"""
     exp = np.zeros(n)
@@ -333,7 +343,17 @@ def _targets(
     lock = False
     raw = np.zeros(9)
     act = np.zeros(9, np.bool_)
+    ref = peak = 1.0
+    brake = False
     for t in range(n):
+        if dd_gate:
+            if t > 0 and levmax[t - 1] > 0:
+                ref *= 1 + exp[t - 1] / levmax[t - 1] * rtool[t]
+            peak = max(peak, ref)
+            if ref / peak - 1 <= -dd_trig + 1e-12:
+                brake = True
+            elif ref / peak - 1 >= -dd_rec - 1e-12:
+                brake = False
         ab = above_raw[t] and (conf[t] or not f_bbconf)
         fl = (red[t], redad[t], blue[t], yel[t], top[t], stress[t], ab, tri[t], gf[t])
         for i in range(9):
@@ -403,18 +423,26 @@ def _targets(
             y = base if r < 0 else raw[r]
             if r not in (3, 2, 7, 8) and y > 0:
                 y *= g
+            if brake and r not in (2, 3) and y > 0:
+                y = min(3.0, y) * 0.5
             if r not in (7, 8):
                 y = max(-3.0, min(3.0, y))
             if f_capcmp and f_cap:
-                if stress[t] and bx > cap[t] and not rel:
+                if (stress[t] or cap_mode) and bx > cap[t] and not rel:
                     bx = cap[t]
-                if (stress[t] or (r == 8 and gf_nostress)) and y > cap[t] and not rel:
+                if (
+                    (stress[t] or cap_mode == 2 or (cap_mode == 1 and r in (7, 8)) or (r == 8 and gf_nostress))
+                    and y > cap[t]
+                    and not rel
+                ):
                     y = cap[t]
             if not (bx + 1e-12 * max(1.0, abs(bx), abs(y)) >= y) and first == 2:
                 w = def_first
         x = base if w < 0 else raw[w]
         if w not in (2, 3, 7, 8) and x > 0:
             x *= g
+        if brake and w not in (2, 3) and x > 0:
+            x = min(3.0, x) * 0.5
         if w not in (2, 7, 8):
             x = max(-3.0, min(3.0, x))
         L = levmax[t]
@@ -422,7 +450,12 @@ def _targets(
             x = min(x, maxw * L)
         else:
             x = min(x, L)
-        if f_cap and (stress[t] or (w == 8 and gf_nostress)) and x > cap[t] and not rel:
+        if (
+            f_cap
+            and (stress[t] or cap_mode == 2 or (cap_mode == 1 and w in (2, 7, 8)) or (w == 8 and gf_nostress))
+            and x > cap[t]
+            and not rel
+        ):
             x = cap[t]
             capped[t] = 1
         exp[t] = x
@@ -657,6 +690,10 @@ class Engine:
         tl = D.tool[np.arange(D.n), sel]
         levmax = np.where(tl >= 0, D.lev[tl], 0.0)
         rz = S.get('rzwin', D.rzwin) if p['on_rz'] else np.zeros(D.n, bool)
+        rtool = np.zeros(D.n)
+        if p['dd_gate']:
+            k = np.flatnonzero(tl[:-1] >= 0)
+            rtool[k + 1] = np.nan_to_num(D.ret[k + 1, tl[k]])
         exp, win, src, capd = _targets(
             D.n,
             S['red'],
@@ -696,6 +733,11 @@ class Engine:
             bool(p['on_blue_cmp']),
             bool(p['on_gate']),
             float(p['max_weight']),
+            int(p['cap_mode']),
+            bool(p['dd_gate']),
+            float(p['dd_trig']),
+            float(p['dd_rec']),
+            rtool,
         )
         return exp, win, src, sel, capd, gate
 

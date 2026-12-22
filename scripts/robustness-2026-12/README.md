@@ -1,6 +1,7 @@
 # Exeter 鲁棒性分析：脚本
 
-结论见 [`docs/robustness-2026-12/report.md`](../../docs/robustness-2026-12/report.md)，事先写定的方案见 [`plan.md`](../../docs/robustness-2026-12/plan.md)。
+结论见 [`report.md`](../../docs/robustness-2026-12/report.md)，事先写定的检验方案见 [`plan.md`](../../docs/robustness-2026-12/plan.md)。
+优化方案见 [`optimize.md`](../../docs/robustness-2026-12/optimize.md)，它的候选和验收标准见 [`optimize-plan.md`](../../docs/robustness-2026-12/optimize-plan.md)。
 这里的脚本只读 `strategy-` 和四个上游仓库，不改登记策略、账本和面板。
 
 ## 怎么跑
@@ -24,7 +25,7 @@ python3 tables.py && python3 figs.py
 ```
 
 - `fetch.py` 下载公开数据；已有的文件会跳过。成分股原始行情由 best-weights 自己的脚本下载，在副本里跑，不动原仓库；这一步只在写报告时跑过一次，没有重测。
-- `run_all.py` 按依赖跑全部检验，4 核约 14 分钟，日志在 `$EXETER_ROB/work/logs/`。只跑几个：`python3 run_all.py c2 d456`（不会自动补跑依赖）。
+- `run_all.py` 按依赖跑全部检验，4 核约 25 分钟（报告部分约 14 分钟，优化方案 `opt_` 部分约 10 分钟），日志在 `$EXETER_ROB/work/logs/`。只跑几个：`python3 run_all.py c2 d456`（不会自动补跑依赖）。
 - `tables.py` 和 `figs.py` 用结果文件重写 `docs/robustness-2026-12/` 里的 `tables.md`、`raw.txt`（各脚本的原始输出）和 `figs/`。图要用字体 WenQuanYi Zen Hei。
 - `a7_panels`、`a7_gfsi`、`a7_ev2`、`e1_div` 读 git 历史或证据快照，浅克隆要先 `git fetch --unshallow`。
 
@@ -83,3 +84,18 @@ python3 tables.py && python3 figs.py
 | E1 账本 | `e1_replay.mjs`、`e1_compare`、`e1b_dec`、`e1_div` |
 | E2 上游断更 | `e2_stale` |
 | 方案外 | `b10_solo` 单族事件研究、`d1b_split` 标定窗前后、`x1_noise` 输入噪声、`x2_variants` 候选改法与折扣叠加、`x3_red` 红点前后差的来源、`x4_final` 未来几年的分布、`x5_facts` 候选改法在基准上的成绩与 CCC 断供、`x6_ccc_oos` CCC 规则样本外、`x7_gfsi_drop` GFSI 换成单纯跌幅规则 |
+
+## 优化方案对应的脚本
+
+| 内容 | 脚本 |
+|---|---|
+| 公共部分：几份目标取平均、五种情形、与直接减仓比 | `opt`、`opt_ens` |
+| 候选逐条对照与验收 | `opt_single`、`opt_old`（1996–2006 年）、`opt_judge` |
+| 取平均，三条一起 | `opt_ens`、`opt_combo` |
+| 误差范围，好处来自哪些参数（方案外） | `opt_ci`、`opt_split` |
+| 推荐版：再平衡带、最终检验、代价、零碎数字（方案外） | `opt_band`、`opt_rec`、`opt_rec_judge`、`opt_now`、`opt_facts` |
+| 数据迟到时哪些天不用等（方案外） | `opt_late` |
+| 只用已发布的数据能不能算出 16 套信号（方案外） | `opt_pub` |
+| 和网站引擎对数 | `opt_check`、`opt_site`（用到 `opt_site.mjs`） |
+
+`opt_now` 会重写 `docs/robustness-2026-12/optimize-sets.json`，种子固定，内容不变。

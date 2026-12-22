@@ -1,6 +1,6 @@
 """按依赖把全部检验跑一遍，日志写到 $EXETER_ROB/work/logs。先跑一次 fetch.py 下载数据。
 
-python3 run_all.py            跑全部（4 核约 14 分钟）
+python3 run_all.py            跑全部（4 核约 25 分钟，其中 opt_ 约 10 分钟）
 python3 run_all.py c2 d456    只跑这几个（不自动补跑依赖）
 """
 
@@ -82,6 +82,25 @@ JOBS = {
     'x5_facts': (['e1_compare'], 1, []),
     'x6_ccc_oos': (['a1_dump.mjs'], 1, []),
     'x7_gfsi_drop': (['a1_dump.mjs'], 4, []),
+    # 稳健性优化：事先写定的部分
+    'opt_check': (['a1_dump.mjs'], 1, []),
+    'opt_single': (['a1_dump.mjs', 'bw_build'], 4, []),
+    'opt_old': (['a1_dump.mjs'], 1, []),
+    'opt_judge': (['opt_single', 'opt_old'], 1, []),
+    'opt_ens': (['a1_dump.mjs', 'bw_build'], 4, []),
+    'opt_combo': (['a1_dump.mjs', 'bw_build'], 4, []),
+    # 稳健性优化：方案外
+    'opt_ci': (['opt_single', 'opt_ens', 'opt_combo'], 1, []),
+    'opt_split': (['a1_dump.mjs', 'bw_build'], 4, []),
+    'opt_band': (['a1_dump.mjs', 'bw_build'], 4, []),
+    'opt_rec': (['a1_dump.mjs', 'bw_build'], 4, []),
+    'opt_rec 1y': (['a1_dump.mjs', 'bw_build'], 4, ['1y']),
+    'opt_rec_judge': (['opt_rec', 'opt_rec 1y'], 1, []),
+    'opt_now': (['a1_dump.mjs', 'bw_build'], 1, []),
+    'opt_site': (['opt_now'], 1, []),
+    'opt_pub': (['a1_dump.mjs', 'bw_build'], 1, []),
+    'opt_late': (['a1_dump.mjs', 'bw_build'], 1, []),
+    'opt_facts': (['opt_rec', 'opt_rec 1y'], 1, []),
 }
 
 

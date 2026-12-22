@@ -42,6 +42,17 @@ function patchedEngine(p) {
       + 'months:Object.freeze([8,10,12]),momentum:Object.freeze([9,12,15])',
     `trend:${round([150, 200, 250], gate)},slope:${round([10, 21, 42], gate)},ma:${round([150, 200, 250], gate)},`
       + `months:${round([8, 10, 12], gate)},momentum:${round([9, 12, 15], gate)}`);
+  // 优化候选（opt_check.py 用）：回撤闸的触发与恢复线；封顶随时生效 1=抄底仓位 2=全部多头
+  if (p.dd_gate) {
+    edit('if(dd<=-.2+1e-12)', `if(dd<=-${get('dd_trig', .2)}+1e-12)`);
+    edit('else if(dd>=-.1-1e-12)', `else if(dd>=-${get('dd_rec', .1)}-1e-12)`);
+  }
+  if (p.cap_mode === 2) edit('active=stress||gfsiAbove;', 'active=true;');
+  if (p.cap_mode === 1) {
+    edit('stressBlueLimit(data,cfg,t,defaultAsset,x,cfg.gfsiAboveCapEnabled===true&&',
+      'stressBlueLimit(data,cfg,t,defaultAsset,x,canFinance(r)||cfg.gfsiAboveCapEnabled===true&&');
+    edit('const gfsiAbove=cfg.gfsiAboveCapEnabled===true&&', 'const gfsiAbove=canFinance(winner)||cfg.gfsiAboveCapEnabled===true&&');
+  }
   edit('const REVISION_ZERO_DAYS=63;', `const REVISION_ZERO_DAYS=${get('rz_days', 63)};`);
   return loadEngine(edits.reduce((s, a) => replace(s, ...a), engineSource));
 }
@@ -78,10 +89,13 @@ function patchedConfig(p) {
   };
   for (const [k, name] of Object.entries(switches)) if (p[k] === 0) c[name] = false;
   if (p.on_vote === 0) delete c.momentum.lookbackVote;
+  if (p.dd_gate) c.drawdownGateEnabled = true;
+  if (p.on_mom === 0) c.asset = 'QQQ';
   return c;
 }
 
-const variants = JSON.parse(await readFile(`${WORK}/variants.json`, 'utf8'));
+const file = process.argv[2] ?? 'variants';
+const variants = JSON.parse(await readFile(`${WORK}/${file}.json`, 'utf8'));
 const out = variants.map(p => {
   try {
     const C = patchedEngine(p);
@@ -92,4 +106,4 @@ const out = variants.map(p => {
     return {err: String(e)};
   }
 });
-await writeFile(`${WORK}/variants_out.json`, JSON.stringify(out));
+await writeFile(`${WORK}/${file}_out.json`, JSON.stringify(out));

@@ -81,60 +81,61 @@ def go(D, t0, p, t1=None):
     )
 
 
-print('=== 1996-01 ~ 2006-12，NDX/SOX 指数（不含分红），3倍用合成公式')
-D = Old(ndx, sox, '1994-05-04', '2006-12-29')
-N = dict(on_gate=0, on_mom=0)
-D.credit(baa, nas)
-for nm, p in (
-    ('NDX 恒定3倍', dict(N, on_top=0, on_stress=0, on_above=0)),
-    ('+动量轮动 SOX', dict(on_gate=0, on_weak=0, on_bond=0, on_top=0, on_stress=0, on_above=0)),
-    ('+走弱确认+长债', dict(on_gate=0, on_top=0, on_stress=0, on_above=0)),
-    ('只有熊市闸门', dict(on_mom=0, on_top=0, on_stress=0, on_above=0)),
-    ('闸门+轮动', dict(on_top=0, on_stress=0, on_above=0)),
-    ('只有信用规则(Baa−10Y)', N),
-    ('闸门+轮动+信用规则', {}),
-    ('闸门+信用规则', dict(on_mom=0)),
-):
+if __name__ == '__main__':
+    print('=== 1996-01 ~ 2006-12，NDX/SOX 指数（不含分红），3倍用合成公式')
+    D = Old(ndx, sox, '1994-05-04', '2006-12-29')
+    N = dict(on_gate=0, on_mom=0)
+    D.credit(baa, nas)
+    for nm, p in (
+        ('NDX 恒定3倍', dict(N, on_top=0, on_stress=0, on_above=0)),
+        ('+动量轮动 SOX', dict(on_gate=0, on_weak=0, on_bond=0, on_top=0, on_stress=0, on_above=0)),
+        ('+走弱确认+长债', dict(on_gate=0, on_top=0, on_stress=0, on_above=0)),
+        ('只有熊市闸门', dict(on_mom=0, on_top=0, on_stress=0, on_above=0)),
+        ('闸门+轮动', dict(on_top=0, on_stress=0, on_above=0)),
+        ('只有信用规则(Baa−10Y)', N),
+        ('闸门+轮动+信用规则', {}),
+        ('闸门+信用规则', dict(on_mom=0)),
+    ):
+        print(
+            f'{nm:20s} 全段',
+            f(go(D, '1996-01-02', p)),
+            '| 96-99',
+            f(go(D, '1996-01-02', p, '1999-12-31')),
+            '| 00-02',
+            f(go(D, '2000-01-03', p, '2002-12-31')),
+            '| 03-06',
+            f(go(D, '2003-01-02', p)),
+        )
+    w = 1 + D.ret[int(np.searchsorted(D.dates, np.datetime64('1996-01-02'))) + 1 :, 0]
     print(
-        f'{nm:20s} 全段',
-        f(go(D, '1996-01-02', p)),
-        '| 96-99',
-        f(go(D, '1996-01-02', p, '1999-12-31')),
-        '| 00-02',
-        f(go(D, '2000-01-03', p, '2002-12-31')),
-        '| 03-06',
-        f(go(D, '2003-01-02', p)),
+        'NDX 1倍',
+        '年化%.1f%% 回撤%.1f%%'
+        % (
+            (np.prod(w) ** (252 / len(w)) - 1) * 100,
+            (np.cumprod(w) / np.maximum.accumulate(np.cumprod(w)) - 1).min() * 100,
+        ),
     )
-w = 1 + D.ret[int(np.searchsorted(D.dates, np.datetime64('1996-01-02'))) + 1 :, 0]
-print(
-    'NDX 1倍',
-    '年化%.1f%% 回撤%.1f%%'
-    % (
-        (np.prod(w) ** (252 / len(w)) - 1) * 100,
-        (np.cumprod(w) / np.maximum.accumulate(np.cumprod(w)) - 1).min() * 100,
-    ),
-)
-print('=== 1988-01 ~ 2006-12，仅 NDX（无 SOX），信用规则 Baa−10Y')
-D = Old(ndx, None, '1986-01-02', '2006-12-29')
-D.credit(baa, nas)
-for nm, p in (
-    ('NDX 恒定3倍', dict(N, on_top=0, on_stress=0, on_above=0)),
-    ('只有熊市闸门', dict(on_mom=0, on_top=0, on_stress=0, on_above=0)),
-    ('只有信用规则', N),
-    ('闸门+信用规则', dict(on_mom=0)),
-):
-    print(f'{nm:20s}', f(go(D, '1988-01-04', p)))
-print('=== 同样模块在 2007 以后（同口径合成，对照）')
-D = Old(ndx, sox, '2005-01-03', '2026-12-21')
-D.credit(baa, nas)
-for nm, p in (
-    ('NDX 恒定3倍', dict(N, on_top=0, on_stress=0, on_above=0)),
-    ('只有熊市闸门', dict(on_mom=0, on_top=0, on_stress=0, on_above=0)),
-    ('闸门+轮动', dict(on_top=0, on_stress=0, on_above=0)),
-    ('只有信用规则(Baa−10Y)', N),
-    ('闸门+轮动+信用规则', {}),
-):
-    print(f'{nm:20s}', f(go(D, '2007-01-03', p)))
-D.credit(C.ser(C.R + 'ccc-spread/data/ccc_oas.csv'), nas)
-print('只有信用规则(CCC)    ', f(go(D, '2007-01-03', N)))
-print('闸门+轮动+CCC        ', f(go(D, '2007-01-03', {})))
+    print('=== 1988-01 ~ 2006-12，仅 NDX（无 SOX），信用规则 Baa−10Y')
+    D = Old(ndx, None, '1986-01-02', '2006-12-29')
+    D.credit(baa, nas)
+    for nm, p in (
+        ('NDX 恒定3倍', dict(N, on_top=0, on_stress=0, on_above=0)),
+        ('只有熊市闸门', dict(on_mom=0, on_top=0, on_stress=0, on_above=0)),
+        ('只有信用规则', N),
+        ('闸门+信用规则', dict(on_mom=0)),
+    ):
+        print(f'{nm:20s}', f(go(D, '1988-01-04', p)))
+    print('=== 同样模块在 2007 以后（同口径合成，对照）')
+    D = Old(ndx, sox, '2005-01-03', '2026-12-21')
+    D.credit(baa, nas)
+    for nm, p in (
+        ('NDX 恒定3倍', dict(N, on_top=0, on_stress=0, on_above=0)),
+        ('只有熊市闸门', dict(on_mom=0, on_top=0, on_stress=0, on_above=0)),
+        ('闸门+轮动', dict(on_top=0, on_stress=0, on_above=0)),
+        ('只有信用规则(Baa−10Y)', N),
+        ('闸门+轮动+信用规则', {}),
+    ):
+        print(f'{nm:20s}', f(go(D, '2007-01-03', p)))
+    D.credit(C.ser(C.R + 'ccc-spread/data/ccc_oas.csv'), nas)
+    print('只有信用规则(CCC)    ', f(go(D, '2007-01-03', N)))
+    print('闸门+轮动+CCC        ', f(go(D, '2007-01-03', {})))

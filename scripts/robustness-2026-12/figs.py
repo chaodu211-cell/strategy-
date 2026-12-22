@@ -206,6 +206,43 @@ def fig_oat():
     save(fig, '4-单参数')
 
 
-for draw in (fig_sharpe, fig_split, fig_ledger, fig_oat):
+def fig_optimize():
+    o = load('opt_rec')
+    rows = o['rows']
+    at = lambda k: (rows[k]['q'] * 100, rows[k]['g'] * 100)
+    fig, ax = axes(9, 5.2)
+    ax.spines['left'].set_visible(True)
+    ax.grid(color=GRID)
+    for n, color in (('base', BLUE), ('P', ORANGE)):
+        ax.plot(*np.array(o['curve'][n]) * 100, color=color, lw=2, solid_capstyle='round', zorder=2)
+        for k in (n, n + '75', n + '50'):
+            ax.plot(*at(k), 'o', ms=9, color=color, mec='white', mew=2, zorder=4)
+    ax.plot(*at('QQQ'), 'o', ms=9, color=GRAY, mec='white', mew=2, zorder=3)
+    ax.plot(*at('P75'), 'o', ms=16, mfc='none', mec=ORANGE, mew=1.5, zorder=3)
+    note = [
+        ('base', '现行，满仓', 0, -2.6, 'center', 'top'),
+        ('base75', '现行 ×0.75（第一步）', 0.9, -1.6, 'left', 'top'),
+        ('base50', '两条都 ×0.5', 0.8, -1.2, 'left', 'top'),
+        ('P', '16 套平均，满仓', 0, 2.2, 'center', 'bottom'),
+        ('P75', '16 套平均 ×0.75\n（两步都做）', -4.75, 4.6, 'left', 'bottom'),
+        ('QQQ', '一直拿着 QQQ', 0.8, 0, 'left', 'center'),
+    ]
+    for k, text, dx, dy, ha, va in note:
+        x, y = at(k)
+        ax.text(x + dx, y + dy, text, fontsize=10.5, ha=ha, va=va, fontweight='bold' if k == 'P75' else 'normal')
+    ax.set_xlim(-0.6, 30)
+    ax.set_ylim(0, 66)
+    ax.set_xticks(range(0, 31, 5))
+    ax.set_xticklabels([f'{x}%' for x in range(0, 31, 5)])
+    ax.set_yticks(range(0, 61, 10))
+    ax.set_yticklabels([f'{y}%' for y in range(0, 61, 10)])
+    ax.set_xlabel('五年内回撤破 -50% 的机会')
+    ax.set_ylabel('五年年化（中位）')
+    sub = '曲线 = 从满仓一路缩到两成。360 组随机参数 × 五种情形，已计晚一天成交、成本翻倍和更高的融资利率'
+    title(ax, '缩仓沿着曲线走，取平均才把曲线抬高', sub)
+    save(fig, '5-缩仓与取平均')
+
+
+for draw in (fig_sharpe, fig_split, fig_ledger, fig_oat, fig_optimize):
     draw()
 print('写好', sorted(os.listdir(OUT)))
