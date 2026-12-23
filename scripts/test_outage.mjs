@@ -66,4 +66,5 @@ const replay=['a','b','c','d'].map((date,i)=>({date,nav:2+i,replayed:true}));
 const observed=[{date:'a',nav:1},{date:'b',nav:1.5},{date:'c',nav:1.2,provisional:{}},{date:'d',nav:1.8}];
 assert.deepEqual(withObserved(replay,observed).map(p=>+p.nav.toFixed(6)),[2,3,2.4,3.6]);
 assert.equal(withObserved(replay,observed.slice(0,2)),replay);
+const old=ledger('2026-12-22');delete old.status.coverage;assert.equal(plan({upstream:ok,ledger:old,now}).settled,true);
 console.log('outage tests passed');

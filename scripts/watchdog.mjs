@@ -10,7 +10,7 @@ const M=globalThis.MarketCalendar,SITE='https://chaodu211-cell.github.io/',OWNER
 const UPSTREAM={fit:['best-weights','daily.yml'],vix:['best-weights','daily.yml'],credit:['ccc-spread','daily.yml'],gfsi:['GFSI','update.yml']};
 /** upstream: 上游现在发布到哪天；ledger: 本站账本。返回该补跑什么、该不该提醒。 */
 export function plan({upstream,ledger,now}){
-  const status=ledger?.status??{},fresh=M.check(upstream,now),own=M.check(status.coverage??{},now,status.checkedAt),S=fresh.signalDate;
+  const status=ledger?.status??{},fresh=M.check(upstream,now),own=status.coverage?M.check(status.coverage,now,status.checkedAt):{items:[]},S=fresh.signalDate;
   const tracked=(ledger?.strategies??[]).filter(s=>s.configSnapshot&&!s.archivedAt);
   const targets=tracked.map(s=>({name:s.name,signalDate:s.pending?.signalDate??null,provisional:!!s.pending?.provisional,halved:!!s.pending?.provisional?.halved}));
   const behind=!targets.length||targets.some(t=>(t.signalDate??'')<S||t.provisional),lagging=fresh.items.filter(x=>x.missing!==0);
