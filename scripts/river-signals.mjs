@@ -4,7 +4,7 @@ import {readFile, writeFile, rename} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {riverCodes, gfsiSeries} from '../lib/river-signals.js';
+import {BIT, riverCodes, gfsiSeries} from '../lib/river-signals.js';
 import {loadRemoteSources, loadGfsiSignals, parseCSV} from '../worker/sources.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -96,6 +96,30 @@ export async function refreshRiver(fetchImpl, remote, gfsiSignals, dates, asset)
     sources: {bestWeights: commitSHA, credit: remote.credit.source.commitSHA, gfsi: gfsiSignals.sourceRevision},
     s41, dates: covered, codes: [...kept, ...codes.slice(kept.length)],
   }, definition);
+}
+/**
+ * 断更时的 River 信号：只补到 through 的临时副本，不存档。断掉的来源没有新触发，CCC 的压力和高于均线保持上一日。
+ * dates: 到 through 为止的 ETF 交易日。
+ */
+export async function provisionalRiver(fetchImpl, {best, credit, gfsiSignals, creditThrough}, dates, asset) {
+  const definition = await riverSets(), days = dates.filter(d => d > asset.through);
+  if (!days.length) return asset;
+  const series = best?.data?.series ?? {dates: [], temperature_sell: [], temperature_fast: [], vix: [], tdc: [], ndx: [], repricing: []};
+  let s41 = asset.s41, gfsi = {dates: [], close: [], percentile: []};
+  const known = Object.keys(s41).sort().at(-1), wanted = series.dates.filter(d => d > known && d <= days.at(-1));
+  if (wanted.length) try {s41 = {...s41, ...await fetchS41(fetchImpl, wanted)};} catch {}
+  const nasdaq = credit?.verified ? credit.nasdaq : new Map();
+  if (gfsiSignals?.sourceRevision && gfsiSignals.through >= days[0]) try {
+    const response = await fetchImpl(`https://raw.githubusercontent.com/chaodu211-cell/GFSI/${gfsiSignals.sourceRevision}/output/web/daily.csv`, {signal: AbortSignal.timeout(20000)});
+    if (response.ok) gfsi = gfsiSeries(parseCSV(await response.text()), [...nasdaq.keys(), ...series.dates]);
+  } catch {}
+  const computed = riverCodes({best: series, s41, credit: {raw: credit?.verified ? credit.raw : new Map(), nasdaq}, gfsi}, definition.sets, dates);
+  const held = (1 << BIT.ccc_stress) | (1 << BIT.ccc_above), credits = held | (1 << BIT.ccc_top), codes = [...asset.codes];
+  for (const day of days) {
+    const row = computed[dates.indexOf(day)];
+    codes.push(day <= (creditThrough ?? '') && credit?.verified ? row : row.map((code, m) => (code & ~credits) | (codes.at(-1)[m] & held)));
+  }
+  return {...asset, through: days.at(-1), dates: [...asset.dates, ...days], codes, s41};
 }
 export async function saveRiver(asset) {
   await writeFile(resolve(root, PATH + '.tmp'), JSON.stringify(asset));

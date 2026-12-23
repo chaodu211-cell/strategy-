@@ -48,7 +48,7 @@ jobs:
       - name: Restore research inputs
         run: node scripts/build-pages.mjs --restore-only
       - name: Verify causal execution and momentum
-        run: node scripts/test_forward.mjs
+        run: node scripts/test_forward.mjs && python3 scripts/test_market_fallback.py
       - name: Update models, holdings and append NAV
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -88,3 +88,6 @@ jobs:
         id: deployment
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+      # 网页已发布后才判断：收盘前仍有断更就让运行失败，GitHub 会通知仓库所有者。
+      - name: Report stale data before the close
+        run: node scripts/check-freshness.mjs

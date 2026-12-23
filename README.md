@@ -70,6 +70,10 @@ Exeter 的稳健版，与 Exeter 并行跟踪，Exeter 本身不变。研究依�
 
 登记由 `node scripts/register-river.mjs --at <UTC时间>` 完成，登记信息在 `tracking/registrations/custom-exeter-river-85.json`；检验为 `node scripts/test_river.mjs`。网页用 `?strategy=<策略ID>` 记住所选策略，随策略变化的说明文字集中在 `public/strategy-copy.js`。
 
+## 数据断更
+
+断掉的那项沿用最后一次状态，其余信号照常计算；CCC 或收盘价断满 5 个信号日，仓位砍半。判断标准、依据和提醒方式见 [docs/data-outage.md](docs/data-outage.md)。
+
 ## 运行与部署
 
 无需第三方依赖，使用 Node.js 22 和 Python 3.12（需要系统根证书及网络）：

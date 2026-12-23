@@ -48,6 +48,7 @@ const weight = (n) => pct(n, Math.abs(n * 100 - Math.round(n * 100)) < .001 ? 0 
 const escapeHTML = (str) => String(str).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 document.addEventListener('registered-strategy',event=>{
   registeredStrategy=event.detail;
+  renderOutage(freshness());
   applyCopy();
   backtests?.show(registeredStrategy);
   if(DATA){renderAllocation();renderUpstream();if(initialized)renderHistory();}
@@ -77,7 +78,7 @@ function heldCompare(current){
   const target={};current.holdings.forEach(h=>target[h.symbol]=(target[h.symbol]||0)+h.weight);
   const tgtText=Object.keys(target).length?Object.entries(target).map(([k,v])=>`${k} ${weight(v)}`).join(' + ')+` · BIL ${weight(Math.max(0,1-Object.values(target).reduce((a,b)=>a+b,0)))}`:'BIL 100%';
   const row=(label,text,exp,meta,cls='')=>`<div class="held-row ${cls}"><span>${label}</span><strong>${escapeHTML(text)}</strong><b>${exp}</b><small>${escapeHTML(meta)}</small></div>`;
-  let html=row('理论持仓',tgtText,`${fmt(current.exposure,2)}×`,(()=>{const sd=current.signalDate||DATA.meta.signalDate,d=new Date(sd+'T12:00:00Z');do d.setUTCDate(d.getUTCDate()+1);while([0,6].includes(d.getUTCDay()));return `信号日 ${sd}，${d.getUTCMonth()+1}月${d.getUTCDate()}日收盘的理论持仓`;})());
+  let html=row('理论持仓',tgtText,`${fmt(current.exposure,2)}×`,(()=>{const sd=current.signalDate||DATA.meta.signalDate,d=new Date(MarketCalendar.next(sd)+'T12:00:00Z');return `信号日 ${sd}，${d.getUTCMonth()+1}月${d.getUTCDate()}日收盘的理论持仓`;})());
   if(!entry){host.innerHTML=html+`<p class="held-note">样本外账本暂无该策略的实际持仓记录。</p>`;return;}
   const w=entry.point.weights||{},eq=Object.entries(w).filter(([k])=>k!=='BIL');
   const ex=eq.reduce((a,[k,v])=>a+v*(lev[k.replace(/^SYN_/,'')]??1),0);
@@ -107,7 +108,7 @@ function registeredAllocation(){
   const terms=holdings.map(h=>`${h.symbol} ${weight(h.weight)} × ${h.leverage}`).join(' + ');
   return {id,name,configSnapshot,holdings,cash,exposure,baseExposure:configSnapshot.baseExposure,
     selection:pending.selection,signalDate:pending.signalDate,state:pending.state,
-    summary:pending.state,allocationBreakdown:pending.allocationBreakdown,ensemble:pending.ensemble,traded:registeredStrategy.traded,
+    summary:pending.state,allocationBreakdown:pending.allocationBreakdown,ensemble:pending.ensemble,provisional:pending.provisional,traded:registeredStrategy.traded,
     formula:terms?`${terms} ≈ ${fmt(exposure,2)} 倍底层敞口`:'权益工具 0% → 底层敞口 0倍',
     reasons:(pending.reasons??[]).map(detail=>({title:'',detail,active:true}))};
 }
@@ -252,7 +253,7 @@ function renderAllocationDetails(current) {
   $('#allocation-title').textContent = current.name;
   $('#allocation-date').textContent = `信号日 ${current.signalDate || DATA.meta.signalDate} · ${current.liveStatus==='blocked'?'保留最后完整结果':'次日收盘成交'}`;
   const capped=current.allocationBreakdown?.steps?.some(x=>x.kind==='volatilityCap'),bottom=current.allocationBreakdown?.steps?.[0]?.kind==='target'&&current.allocationBreakdown.steps[0].value>current.baseExposure;
-  if(current.ensemble){$('#position-status').textContent=`16 套平均 × ${StrategyCopy.num(current.ensemble.scale)}`;$('#position-status').className='tag '+(current.exposure<current.baseExposure?'amber':'green');}
+  if(current.ensemble){$('#position-status').textContent=`16 套平均 × ${StrategyCopy.num(current.ensemble.scale)}${current.provisional?.halved?' · 断更减半':''}`;$('#position-status').className='tag '+(current.exposure<current.baseExposure?'amber':'green');}
   else if(current.configSnapshot&&(capped||bottom)){$('#position-status').textContent=(bottom?'抄底':'常态')+(capped?' · 压力封顶':'');$('#position-status').className='tag '+(capped?'amber':'green');}
   else $('#position-status').textContent = current.exposure === 0 ? '风控 · 防守' : current.exposure < 0 ? '风控 · 反向' : current.exposure < current.baseExposure ? '风控 · 减仓' : '常态持有';
   if(!current.ensemble&&!(current.configSnapshot&&(capped||bottom)))$('#position-status').className = 'tag '+(current.exposure===0?'amber':'green');
@@ -312,7 +313,8 @@ function customReasons(s){
     }else if(step===rule){
       const detail=reasons.find(t=>t.startsWith(step.label+'：')||t.startsWith(step.label+'（'))||stepText(step).text;
       html+=reasonCard(`${step.label}：${stepText(step).text.replace(step.label+'：','')}`,'已采用',detail);
-    }else html+=reasonCard(stepText(step).text,'当前生效',firstSentence(find(step.label))||'');
+    }else if(step.label==='断更减半')html+=reasonCard('断更减半：× 0.5','当前生效',reasons[0]);
+    else html+=reasonCard(stepText(step).text,'当前生效',firstSentence(find(step.label))||'');
   }
   if(skipped.length){
     html+='<p class="reason-group-title">同时生效但未采用</p>';
@@ -336,8 +338,9 @@ function customReasons(s){
 function ensembleReasons(s){
   const reasons=(s.reasons||[]).map(r=>r.detail),find=pre=>reasons.find(t=>t.startsWith(pre));
   const {mean,scale,count}=s.ensemble,rows=StrategyCopy.groupRows(s.ensemble);
-  let html=`<p class="position-summary">${holdingSentence(s)}<br>原因：${count} 套信号参数的目标平均 ${x2(mean)}，再乘 ${x2(scale).replace('×','')}。</p>`;
-  html+=chainMarkup(mean,`${count} 套平均`,[{label:`仓位系数 × ${x2(scale).replace('×','')}`,value:x2(s.exposure)}]);
+  let html=`<p class="position-summary">${holdingSentence(s)}<br>原因：${count} 套信号参数的目标平均 ${x2(mean)}，再乘 ${x2(scale).replace('×','')}${s.provisional?.halved?'，断更减半':''}。</p>`;
+  html+=chainMarkup(mean,`${count} 套平均`,[{label:`仓位系数 × ${x2(scale).replace('×','')}`,value:x2(s.provisional?.halved?mean*scale:s.exposure)},...(s.provisional?.halved?[{label:'断更减半',value:x2(s.exposure)}]:[])]);
+  if(s.provisional)html+=reasonCard(s.provisional.halved?'断更减半：× 0.5':'数据断更',s.provisional.halved?'当前生效':'沿用',reasons[0]);
   // 和上次真正调仓的目标比，说明是什么让哪几套变了。
   const moved=s.traded?.ensemble&&s.traded.signalDate<s.signalDate?StrategyCopy.causes(s.traded.ensemble,s.ensemble):null;
   if(moved){
@@ -645,12 +648,29 @@ const readableTime = (iso) => {
   if (!iso || Number.isNaN(Date.parse(iso))) return '未提供';
   return new Date(iso).toLocaleString('zh-CN', { timeZone:'Asia/Shanghai', hour12:false, month:'2-digit', day:'2-digit',hour:'2-digit', minute:'2-digit', second:'2-digit' }) + ' 北京时间';
 };
+// 断更与否每次显示时都拿数据日期和今天比，日更任务自己停了也看得出来。
+const freshness=()=>MONITOR?.coverage?MarketCalendar.check(MONITOR.coverage,Date.now(),MONITOR.checkedAt):null;
+function renderOutage(fresh){
+  const host=$('#data-outage'),target=registeredStrategy?.pending,stale=fresh?.stale??[];
+  host.hidden=!stale.length&&!target?.provisional;
+  if(host.hidden)return;
+  const told=new Set((target?.provisional?.frozen??[]).map(x=>x.id)),rest=stale.filter(x=>!told.has(x.id));
+  host.innerHTML=`<strong>${stale.length?'数据断更':'当前目标含沿用数据'}</strong>${rest.map(x=>`<p>${escapeHTML(MarketCalendar.describe(x))}。</p>`).join('')}`+
+    (target?.provisional?`<p>${escapeHTML(registeredStrategy.name)} 的目标（信号日 ${escapeHTML(target.signalDate)}）：${escapeHTML(target.reasons[0])}</p>`:'')+
+    (rest.some(x=>x.id==='job')?'<p>网页停在上次更新的结果，目标不会自动调整。</p>':rest.length&&!target?.provisional?`<p>收盘前 ${MarketCalendar.WINDOW_HOURS} 小时起仍缺数据，断更的那项沿用最后一次状态，其余照常计算；CCC 或收盘价断满 ${MarketCalendar.HALVE_AFTER} 个信号日，仓位砍半。</p>`:'');
+}
+function renderDataDates(fresh){
+  const label={ok:'最新',waiting:'等待发布',stale:'断更'},items=(fresh?.items??[]).filter(x=>x.id!=='job');
+  $('#data-dates').hidden=!items.length;
+  $('#data-dates').innerHTML=items.map(x=>`<span>${escapeHTML(x.name)}<strong>${escapeHTML((x.id==='credit'?x.observed:x.through)??'缺失')}</strong><i class="tag ${x.state==='stale'?'amber':'green'}">${label[x.state]}${x.state==='stale'&&x.missing?` ${x.missing} 天`:''}</i></span>`).join('');
+}
 function renderMonitor() {
-  const m=MONITOR;
-  const status=m?.status || 'loading';
+  const m=MONITOR,fresh=freshness();
+  const status=m?.status==='ok'&&fresh?.stale.length?'stale':m?.status || 'loading';
+  renderOutage(fresh);renderDataDates(fresh);
   const okay=['ok','healthy','current','synced'].includes(status);
   const degraded=['partial','degraded','blocked','stale','error','offline'].includes(status);
-  $('#connection-badge').innerHTML=`<i></i> ${okay?'仓库已连接':degraded?'更新需关注':'正在连接仓库'}`;
+  $('#connection-badge').innerHTML=`<i></i> ${fresh?.stale.length?'数据断更':okay?(fresh?.waiting.length?'数据正常 · 等待当日发布':'数据正常'):degraded?'更新需关注':'正在连接仓库'}`;
   $('#connection-badge').classList.toggle('connection-degraded',degraded);
   $('#monitor-dot').className='monitor-live-dot '+(okay?'healthy':degraded?'degraded':'');
   $('#last-checked').textContent=m?.checkedAt?`最近检查 ${readableTime(m.checkedAt)}`:'首次检查中';
@@ -664,6 +684,7 @@ function renderMonitor() {
     return `<article class="repo-status"><div class="repo-heading"><a href="${url}" target="_blank" rel="noopener"><span class="github-mark">⌘</span>${escapeHTML(repo.split('/').at(-1))} ↗</a><span class="tag ${healthy?'green':'amber'}">${healthy?'已连接':state==='error'?'读取失败':'需关注'}</span></div><div class="repo-dates"><span>实际观察 / 信号日<strong>${escapeHTML(date)}</strong></span><span>仓库版本<strong>${sha?`<a href="${url}/commit/${encodeURIComponent(sha)}" target="_blank" rel="noopener">${escapeHTML(sha.slice(0,7))} ↗</a>`:'未读取'}</strong></span></div><p>${escapeHTML(source.message || source.note || source.detail || (healthy?'已读取上游发布数据':'保留最后可验证数据'))}</p></article>`;
   }).join('');
   const warnings=[...(m?.warnings || [])].map(w=>typeof w==='string'?w:(w.message||w.reason||JSON.stringify(w)));
+  if(fresh?.stale.length)for(const x of fresh.stale){const text=MarketCalendar.describe(x)+'。';if(!warnings.includes(text))warnings.unshift(text);}
   if(status==='loading')warnings.push('首次联网校验尚未完成，页面先展示已保存的完整结果。');
   $('#monitor-warnings').hidden=warnings.length===0;
   $('#monitor-warnings').innerHTML=warnings.map(w=>`<p>◷ ${escapeHTML(w)}</p>`).join('');

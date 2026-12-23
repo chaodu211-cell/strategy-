@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {advanceLedger,queueTargets} from '../lib/forward-ledger.js';
+import './test_calendar.mjs';
+import './test_outage.mjs';
 import './test_momentum.mjs';
 import './test_blue_comparison.mjs';
 import './test_blue_asset.mjs';

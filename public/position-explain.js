@@ -27,9 +27,11 @@
     const [symbol,w]=eq[0],g=point.nav/previous.nav,ret=(g-1)/w,after=w*(1+ret)/g;
     return {symbol,ret,weights:{[symbol]:after,BIL:1-after},gap:(point.weights?.[symbol]??0)-after};
   }
+  // 断更时第一条是断更说明，不是规则。
+  const ruleReasons=point=>(point.reasons||[]).slice(point.provisional?1:0);
   // 一个点位所执行目标的要点，用于比较两次调仓。
   function describe(point,isCustom){
-    const r=point.reasons||[],all=r.join(' ');
+    const r=ruleReasons(point),all=r.join(' ');
     const cap=/本层前目标 ([\d.]+)× → 最终目标 ([\d.]+)×/.exec(all),vol=/10日年化实现波动率 ([\d.]+)%/.exec(all)?.[1];
     if(isCustom){
       const capOn=cap&&/已限制最终多头/.test(all);
@@ -42,8 +44,16 @@
     const conds=(m?.[2]||'').split('、').filter(Boolean).map(c=>({label:c,mult:/命中乘 ([\d.]+)/.exec(r.find(t=>t.startsWith(c+'：'))||'')?.[1]??null}));
     return {asset:m?.[1]||null,conds,target:m?Number(m[3]):null};
   }
+  // 断更办法造成的变动：砍半或撤销砍半。
+  function outageChange(point,ref){
+    const now=point.provisional,was=ref.provisional;
+    if(now?.halved&&!was?.halved)return `${now.frozen.filter(x=>['credit','price'].includes(x.id)).map(x=>x.name).join('、')}断更满 5 个信号日，目标砍半`;
+    if(!now?.halved&&was?.halved)return '数据恢复，撤销断更减半';
+    return '';
+  }
   function changeReason(point,ref,{isCustom,band,previous}){
-    const a=describe(ref.point,isCustom),b=describe(point,isCustom),why=[],pre=preTrade(point,previous);
+    const outage=outageChange(point,ref.point);
+    const a=describe(ref.point,isCustom),b=describe(point,isCustom),why=outage?[outage]:[],pre=preTrade(point,previous);
     const exA=exposure(pre?pre.weights:ref.point.weights).value,exB=exposure(point.weights).value;
     const gapText=pre?`调仓前 ${pre.symbol} 权重约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%（当日 ${pre.symbol} 约 ${pre.ret>=0?'+':''}${(pre.ret*100).toFixed(1)}%），与目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}% 相差 ${Math.abs(pre.gap*100).toFixed(1)} 个百分点`:'';
     if(a.asset&&b.asset&&a.asset!==b.asset)why.push(`常态底层由 ${a.asset} 换成 ${b.asset}（动量选品）`);
@@ -83,7 +93,7 @@
   }
   // 自定义策略（Exeter）：识别获胜规则、压力封顶及其他规则的当前状态。
   function custom(point,config){
-    const reasons=point.reasons||[],find=pre=>reasons.find(t=>t.startsWith(pre));
+    const reasons=ruleReasons(point),find=pre=>reasons.find(t=>t.startsWith(pre));
     const base=config?.baseExposure,used=[],skipped=[],context=[],nodes=[];
     const momentum=find('选品方法'),asset=/动量选品结果 (\w+)/.exec(momentum||'')?.[1]||/常态 (\w+)/.exec(reasons.join(''))?.[1]||'QQQ';
     if(Number.isFinite(base))nodes.push({label:`常态 ${asset}`,value:num(base)+'×'});
@@ -146,6 +156,13 @@
     const {config,isCustom,lastTrade,band=0.05}=options;
     const x=exposure(point.weights);
     const parts=point.ensemble?averaged(point):isCustom?custom(point,config):original(point);
+    if(point.provisional){
+      parts.used=card(point.provisional.halved?'断更减半：× 0.5':'数据断更',point.reasons[0],point.provisional.halved?'当前生效':'沿用')+parts.used;
+      if(point.provisional.halved){
+        const full=parts.nodes.length?Number(String(parts.nodes.at(-1).value).replace('×','')):NaN;
+        if(Number.isFinite(full)){parts.nodes.push({label:'断更减半',value:num(full/2)+'×'});if(parts.target)parts.target/=2;if(parts.reason)parts.reason+=`，断更减半后 ${num(full/2)}×`;}
+      }
+    }
     const reason=parts.reason??(isCustom?(parts.nodes.length>1?parts.nodes.slice(1).map(n=>`${n.label} ${n.value}`).join(' → '):'没有预警生效，按常态持有'):tidy(parts.summary||point.state).replace(/。+$/,''));
     const pre=preTrade(point,previous);
     const traded=point.rebalanced&&previous?`收盘调仓：${weightText(pre?pre.weights:previous.weights)}${pre?'（调仓前，估算）':''} → ${weightText(point.weights)}`:point.rebalanced?'收盘调仓':'当日未调仓，按已有持仓估值';
@@ -160,7 +177,7 @@
       :`目标 ${num(target)}×，实际 ${num(x.value)}×，资金权重偏离未超过 ${num(band*100)} 个百分点的再平衡带，所以没有调仓。`)
       +(lastTradePoint?`实际持仓来自 ${lastTradePoint.date} 的调仓（${weightText(lastTradePoint.weights)}），之后随价格漂移。`:''):'';
     let html=`<div class="px-summary"><p>${drifting?'目标':'持有'} ${drifting?`<b>${num(target)}× ${x.underlying}</b>底层敞口，实际持有 <b>${esc(weightText(point.weights))}</b>（约 ${num(x.value)}×）。`:`<b>${esc(weightText(point.weights))}</b>，约 <b>${num(x.value)}× ${x.underlying}</b>底层敞口。`}</p>${drift?`<p class="px-meta">${esc(drift)}</p>`:''}<p>仓位来由：${esc(reason)}。</p><p class="px-meta">${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${esc(traded)}</p></div>`;
-    if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>◇ 仓位变动原因</b>${(point.ensemble&&ensembleChange(point,lastTrade,{band,previous}))||`<p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p>`}</div>`;
+    if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>◇ 仓位变动原因</b>${(point.ensemble&&ensembleChange(point,lastTrade,{band,previous})?.replace(/^/,outageChange(point,lastTrade.point)?`<p>${esc(outageChange(point,lastTrade.point))}。</p>`:''))||`<p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p>`}</div>`;
     else if(point.rebalanced)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>样本外区间的首次调仓：按信号日 ${esc(point.signalDate)} 的目标建立仓位。</p></div>`;
     if(parts.nodes.length>1)html+=chain(drifting?[...parts.nodes.slice(0,-1),{...parts.nodes.at(-1),label:'目标 · '+parts.nodes.at(-1).label},{label:'实际持仓',value:num(x.value)+'×',held:true}]:parts.nodes);
     html+=group(point.ensemble?'16 套各自的结果':'决定仓位的规则',parts.used)+group('同时生效但未采用',parts.skipped);
@@ -169,8 +186,8 @@
     return html;
   }
   function shortReason(point,ref,opts){
-    const brief=point.ensemble&&root.StrategyCopy.change(ref.point.ensemble,point.ensemble,3);
-    if(brief)return brief;
+    const brief=point.ensemble&&root.StrategyCopy.change(ref.point.ensemble,point.ensemble,3),outage=outageChange(point,ref.point);
+    if(brief)return [outage,brief].filter(Boolean).join('；');
     const full=changeReason(point,ref,opts),pre=preTrade(point,opts.previous),band=num(opts.band*100);
     if(full.startsWith('规则和目标与上次调仓后的目标'))return pre?`价格波动再平衡：当日 ${pre.symbol} 约 ${pre.ret>=0?'+':''}${(pre.ret*100).toFixed(1)}%，权重漂移到约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，偏离目标 ${Math.abs(pre.gap*100).toFixed(1)} 个百分点（再平衡带 ${band}）`:`价格波动再平衡（偏离超过 ${band} 个百分点）`;
     return full.replace(/^与上次调仓后的目标（[^）]*）相比：/,'').replace(/。(调仓前|资金权重偏离)[^]*$/,'');

@@ -94,7 +94,8 @@
 
     strategy=current;
     series=points;
-    const status=payload.status||{},okay=status.status==='ok';
+    const status=payload.status||{},stale=status.coverage?MarketCalendar.check(status.coverage,Date.now(),status.checkedAt).stale:[],okay=status.status==='ok'&&!stale.length;
+    const problems=[...new Set([...stale.map(x=>MarketCalendar.describe(x)+'。'),...(status.warnings||[])])];
     // The recomputed target of the same signal day carries each set's reasons; older ledger targets do not.
     const latest=replay?.length?version.latestTarget:null,pending=strategy.pending;
     const explained=pending?.ensemble&&!pending.ensemble.members&&latest?.signalDate===pending.signalDate&&Math.abs(latest.ensemble.mean-pending.ensemble.mean)<1e-9
@@ -102,12 +103,12 @@
     document.dispatchEvent(new CustomEvent('registered-strategy',{detail:{...strategy,pending:explained,traded:refBefore(series,series.length,true)?.point??null}}));
     const ledger=observed.length?{[strategy.id]:{point:observed.at(-1),band:strategy.configSnapshot.band??0.05}}:{};
     document.dispatchEvent(new CustomEvent('forward-ledger',{detail:ledger}));
-    $('#forward-status').textContent=status.message||'等待首次更新';
+    $('#forward-status').textContent=stale.length?'有数据断更，见下方说明。':status.message||'等待首次更新';
     $('#forward-status').className='tag '+(okay?'green':'amber');
     $('#forward-updated').textContent=replay?.length? `基准 ${validation.baseEnd} · 净值截至 ${points.at(-1).date} · ${current.name} 信号截至 ${version.customSignalThrough}`
       :`样本外回测等待续算 · 已观测账本起点 ${strategy.startDate}`;
-    $('#forward-warning').textContent=(status.warnings||[]).join(' ');
-    $('#forward-warning').hidden=!(status.warnings||[]).length;
+    $('#forward-warning').textContent=problems.join(' ');
+    $('#forward-warning').hidden=!problems.length;
     registrationPanel();
     const p=points.at(-1);
     $('#forward-table').innerHTML=`<tr><td>${esc(strategy.name)}</td><td><strong>${p.nav.toFixed(6)}</strong></td><td>${!replay?.length&&strategy.baselinePending?'等待首个完整收盘':esc(p.date)}</td><td>${esc(weightText(p.weights))}</td><td>${esc(strategy.pending?.signalDate||'尚无完整目标')}</td></tr>`;
