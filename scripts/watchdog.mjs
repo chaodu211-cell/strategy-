@@ -27,17 +27,17 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const settle=async f=>{try{return await f();}catch(error){return {error:error.message};}};
   const [ledger,best,credit,gfsi]=await Promise.all([settle(()=>get('strategy-/forward.json')),settle(()=>get('best-weights/status.json')),
     settle(async()=>embeddedJSON(await get('ccc-spread/',false),'ALL').series.ccc.latest.date),
-    settle(async()=>{const csv=gh('repos/'+OWNER+'GFSI/contents/output/web/daily.csv','-H','Accept: application/vnd.github.raw+json');
+    settle(async()=>{const r=await fetch('https://raw.githubusercontent.com/'+OWNER+'GFSI/main/output/web/daily.csv',{signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('HTTP '+r.status);const csv=await r.text();
       const [head,...rows]=csv.trim().split(/\r?\n/),h=head.split(','),at=k=>h.indexOf(k);
       return rows.map(x=>x.split(',')).findLast(x=>Number(x[at('mkt')])>0&&x[at('pct3y')])[at('date')];})]);
   const value=(x,f=y=>y)=>x?.error?undefined:f(x);
   const upstream={fit:value(best,x=>x.as_of),vix:value(best,x=>x.vix_through),credit:M.creditThrough(value(credit)),creditObserved:value(credit)??null,gfsi:value(gfsi)};
   const result=plan({upstream,ledger:value(ledger),now:Date.now()}),unread=Object.entries({'策略页面':ledger,'最优拟合':best,'CCC 利差':credit,GFSI:gfsi}).filter(([,x])=>x?.error).map(([k,x])=>k+' 读取失败：'+x.error);
-  const dispatched=[];
+  const dispatched=[],refused=[];
   if(process.argv.includes('--dispatch')){
     // 有上游要补跑时先跑上游，策略等它们发布后再跑（重新执行一次本脚本）。
     const runs=process.argv.includes('--final')||!result.upstreamRuns.length?(result.needUpdate||unread.length?['strategy-/daily.yml']:[]):result.upstreamRuns;
-    for(const run of runs){const [repo,file]=run.split('/');gh('-X','POST',`repos/${OWNER}${repo}/actions/workflows/${file}/dispatches`,'-f','ref=main');dispatched.push(run);}
+    for(const run of runs){const [repo,file]=run.split('/');try{gh('-X','POST',`repos/${OWNER}${repo}/actions/workflows/${file}/dispatches`,'-f','ref=main');dispatched.push(run);}catch(error){refused.push(run+'：'+String(error.stderr||error.message).trim().slice(0,200));}}
   }
-  console.log(JSON.stringify({...result,unread,dispatched},null,1));
+  console.log(JSON.stringify({...result,unread,dispatched,refused},null,1));
 }
