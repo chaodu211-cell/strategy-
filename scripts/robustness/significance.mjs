@@ -1,5 +1,5 @@
-// 显著性与执行检验：整体显著性（HAC t、PSR、DSR、PBO）、逐模块按事件统计、持仓段、交易成本、执行延迟。
-// 说明见 docs/robustness-check.md 的"显著性与执行检验"一节。只描述，不判通过；五条判据仍由 check.mjs 判定。
+// 显著性与执行检验：整体显著性（HAC t、PSR、PBO）、逐模块按事件统计、持仓段、交易成本、执行延迟。
+// 说明见 docs/robustness-check.md 的"显著性与执行检验"一节。只描述，不判通过；六条标准由 check.mjs 判定。
 //
 //   node scripts/robustness/significance.mjs [--settings 导出的设置.json]
 //   其他参数：--draws 500 --seed 20261212 --width 0.2 --delay-seeds 120 --inputs 面板.json --gfsi 信号.json
@@ -8,7 +8,7 @@
 import {Worker} from 'node:worker_threads';
 import {availableParallelism} from 'node:os';
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
-import {loadEngine, run, frozenInputs, readSettings, clone, rng, median, pct} from './lib.mjs';
+import {loadEngine, run, frozenInputs, readSettings, clone, rng, median, pct, sum, mean, sd, logReturns as lr, pack, episodes, stressed} from './lib.mjs';
 import {KNOBS, applyValues, jointDraws} from './knobs.mjs';
 
 const argv = process.argv.slice(2), opt = {};
@@ -27,30 +27,14 @@ const cfg = opt.settings ? readSettings(opt.settings) : clone(JSON.parse(readFil
 const t0 = Date.now();
 
 // ---------- 统计工具 ----------
-const sum = a => { let s = 0; for (const x of a) s += x; return s; };
-const mean = a => sum(a) / a.length;
-const sd = a => { const m = mean(a); let s = 0; for (const x of a) s += (x - m) ** 2; return Math.sqrt(s / (a.length - 1)); };
 const sharpe = r => mean(r) / sd(r);
 function moments(r) { const m = mean(r); let s2 = 0, s3 = 0, s4 = 0; for (const x of r) { const d = x - m; s2 += d * d; s3 += d ** 3; s4 += d ** 4; } const n = r.length, v = s2 / n; return {skew: s3 / n / v ** 1.5, kurt: s4 / n / v ** 2}; }
 function erfc(x) { const z = Math.abs(x), t = 1 / (1 + 0.5 * z); const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))); return x >= 0 ? r : 2 - r; }
 const Phi = x => 0.5 * erfc(-x / Math.SQRT2);
-function PhiInv(p) { // Acklam
-  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239],
-    b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572],
-    c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783],
-    d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416], pl = 0.02425;
-  if (p < pl) { const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
-  if (p > 1 - pl) return -PhiInv(1 - p);
-  const q = p - 0.5, r = q * q;
-  return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
-}
 // Newey-West 长期方差（Bartlett 核）
 function nwLrv(r, L) { const m = mean(r), n = r.length, x = r.map(v => v - m); let g0 = 0; for (const v of x) g0 += v * v; g0 /= n; let s = g0;
   for (let k = 1; k <= L; k++) { let g = 0; for (let i = k; i < n; i++) g += x[i] * x[i - k]; s += 2 * (1 - k / (L + 1)) * g / n; } return {s, g0}; }
-const GAMMA = 0.5772156649015329;
-const expectedMaxSharpe = (V, N) => N <= 1 ? 0 : Math.sqrt(V) * ((1 - GAMMA) * PhiInv(1 - 1 / N) + GAMMA * PhiInv(1 - 1 / (N * Math.E)));
 const ANN = Math.sqrt(252);
-const lr = nav => nav.slice(1).map((v, i) => Math.log(v / nav[i]));
 
 // ---------- 并行 ----------
 const N_WORKERS = Number(opt.workers ?? Math.max(1, availableParallelism()));
@@ -71,17 +55,8 @@ async function runAll(jobs, label) {
 // ---------- 主回测 ----------
 const C = loadEngine();
 const I = frozenInputs(INPUTS.panel);
-const gfsiOverride = INPUTS.gfsi ? {gfsi: JSON.parse(readFileSync(INPUTS.gfsi, 'utf8'))} : {};
 function go(c, costFn) {
-  const X = {...I, ...gfsiOverride};
-  const data = C.extendInputs(X.panel, null, X.rates, X.vix, c, X.gfsi, X.bb, X.rz);
-  if (costFn) { const bil = data.symbols.findIndex(s => s.symbol === 'BIL'); data.costs = data.costs.map(row => row.map((v, j) => j === bil ? v : costFn(v))); }
-  return C.run(data, {...c, end: c.end ?? data.meta.end});
-}
-function pack(res) {
-  const H = res.history, P = res.details.points;
-  return {nav: H.map(p => p.nav), dates: H.map(p => p.date), tex: H.map(p => P[p.date].targetExposure),
-    hold: H.map(p => P[p.date].targetHoldings.map(x => x[0]).sort().join('+')), win: H.map(p => P[p.date].winningRule), m: res.metrics, bm: res.benchmarkMetrics};
+  return run(C, c, {}, INPUTS, costFn && (data => { const bil = data.symbols.findIndex(s => s.symbol === 'BIL'); return {...data, costs: data.costs.map(row => row.map((v, j) => j === bil ? v : costFn(v)))}; }));
 }
 const base = pack(go(clone(cfg)));
 const dates = base.dates, T = dates.length, years = (Date.parse(dates.at(-1)) - Date.parse(dates[0])) / 864e5 / 365.25;
@@ -102,8 +77,6 @@ const drawJobs = jointDraws(cur, {}, DRAWS, SEED, WIDTH).map(vals => { const c =
 const drawRets = (await runAll(drawJobs, '联合扰动')).map(m => m.ret);
 const drawSR = drawRets.map(r => sharpe(r)), V = sd(drawSR) ** 2;
 const srPct = drawSR.filter(x => x < sr).length / drawSR.length;
-const dsrRows = [['扰动间的夏普方差', V], ['单次夏普的估计方差', seSR ** 2]].map(([label, v]) => ({label, cells: [10, 100, 1000, 10000, 100000].map(N => { const s0 = expectedMaxSharpe(v, N); return {N, sr0: s0 * ANN, dsr: psr(s0)}; })}));
-const sr0Fail = (sr - PhiInv(0.95) * seSR) * ANN;
 // CSCV PBO：在联合扰动的配置之间（S=16，12870 种划分）
 function pbo(rets, S = 16) {
   const N = rets.length, L = rets[0].length, edges = Array.from({length: S + 1}, (_, i) => Math.round(i * L / S));
@@ -136,21 +109,16 @@ const SWITCHES = [['bearGateEnabled', '熊市闸门'], ['revisionZeroGateRelease
 for (const [k, label] of SWITCHES) if (cfg[k]) variants.push({id: k, label, f: c => { c[k] = false; }});
 if (cfg.momentum?.lookbackVote) variants.push({id: 'lookbackVote', label: '动量回看投票', f: c => { c.momentum.lookbackVote = false; }});
 if (cfg.asset === 'momentum') variants.push({id: 'asset', label: 'SOXX/QQQ 动量（对比只用 QQQ）', f: c => { c.asset = 'QQQ'; }});
-const R = rng(SEED);
+const R = rng(SEED), STRESS = stressed(cfg, {}, INPUTS);
 const modules = variants.map(v => {
   const c = clone(cfg); v.f(c);
   let o; try { o = pack(go(c)); } catch (e) { return {...v, error: e.message}; }
-  const lo = lr(o.nav), d = lf.map((x, i) => x - lo[i]), tot = sum(d);
-  const idx = []; for (let t = 0; t < T - 1; t++) if (Math.abs(base.tex[t] - o.tex[t]) > 0.05 || base.hold[t] !== o.hold[t]) idx.push(t);
-  const eps = []; for (const t of idx) { if (eps.length && t - eps.at(-1).at(-1) <= 6) eps.at(-1).push(t); else eps.push([t]); }
-  const ep = eps.map(e => { const a = e[0], b = Math.min(e.at(-1) + 2, T - 1); return {from: dates[a + 1], to: dates[b], c: sum(d.slice(a, b))}; });
-  const cs = ep.map(e => e.c), k = cs.length;
-  const sorted = [...cs].sort((x, y) => tot >= 0 ? y - x : x - y);
+  const {list: ep, cs, tot, n: k, pos, t, drop1, drop3, top} = episodes(base, o), late = stressed(c, {}, INPUTS);
   const boot = k ? Array.from({length: 5000}, () => { let s = 0; for (let i = 0; i < k; i++) s += cs[Math.floor(R() * k)]; return s; }).sort((x, y) => x - y) : [0];
-  return {id: v.id, label: v.label, off: o.m, dlog: tot, dCagr: base.m.cagr - o.m.cagr, dMdd: base.m.mdd - o.m.mdd, n: k, pos: cs.filter(x => x > 0).length,
-    t: k > 2 ? mean(cs) / sd(cs) * Math.sqrt(k) : NaN, ci: [boot[Math.floor(0.025 * boot.length)], boot[Math.floor(0.975 * boot.length)]],
-    pLE0: boot.filter(x => x <= 0).length / boot.length, drop1: sum(cs) - (sorted[0] ?? 0), drop3: sum(cs) - sum(sorted.slice(0, 3)),
-    coverage: tot ? sum(cs) / tot : NaN, top: [...ep].sort((x, y) => Math.abs(y.c) - Math.abs(x.c)).slice(0, 3)};
+  return {id: v.id, label: v.label, off: o.m, dlog: tot, dCagr: base.m.cagr - o.m.cagr, dMdd: base.m.mdd - o.m.mdd, n: k, pos, t,
+    ci: [boot[Math.floor(0.025 * boot.length)], boot[Math.floor(0.975 * boot.length)]], pLE0: boot.filter(x => x <= 0).length / boot.length, drop1, drop3,
+    stress: {dSharpe: STRESS.sharpe - late.sharpe, dMdd: STRESS.mdd - late.mdd},
+    coverage: tot ? sum(cs) / tot : NaN, top};
 });
 
 // ---------- 3. 持仓段 ----------
@@ -167,14 +135,7 @@ const dayCount = {}; base.win.forEach(w => { dayCount[w ?? '常态'] = (dayCount
 // ---------- 4. 成本 ----------
 const costRows = [0, 1, 2, 3, 5, 10, 20].map(m => ({kind: '倍数', v: m, ...go(clone(cfg), c => c * m).metrics}));
 const addRows = [5, 10, 25, 50, 100].map(bp => ({kind: '加点', v: bp, ...go(clone(cfg), c => c + bp / 1e4).metrics}));
-const at = bp => go(clone(cfg), c => c + bp / 1e4).metrics;
-function solve(pred) { let lo = 0, hi = 2000; if (!pred(at(hi))) return null; for (let i = 0; i < (opt.quick ? 4 : 14); i++) { const mid = (lo + hi) / 2; if (pred(at(mid))) hi = mid; else lo = mid; } return hi; }
 const bm = base.bm;
-const breakeven = [
-  {label: '年化少 10 个百分点', bp: solve(m => m.cagr <= base.m.cagr - 0.10)},
-  {label: `夏普降到 QQQ 持有（${bm.sharpe.toFixed(2)}）`, bp: solve(m => m.sharpe <= bm.sharpe)},
-  {label: `年化降到 QQQ 持有（${pct(bm.cagr)}）`, bp: solve(m => m.cagr <= bm.cagr)},
-];
 
 // ---------- 5. 执行延迟 ----------
 const delayJobs = [1, 2, 3].map(k => ({type: 'delay', cfg, k}));
@@ -203,15 +164,11 @@ L.push('', `按自然年（满 200 个交易日的 ${fullYears.length} 年）：
   `真实夏普高于某个值的概率（PSR，计入偏度峰度）：${[1.0, 1.2, 1.3, 1.4].map(b => `> ${b.toFixed(1)}：${pct(psr(b / ANN))}`).join('；')}。`, '',
   `联合扰动（±${WIDTH * 100}%，${drawSR.length} 次，种子 ${SEED}）：夏普中位数 ${f3(median(drawSR) * ANN)}，标准差 ${f3(Math.sqrt(V) * ANN)}；现值排在第 ${(srPct * 100).toFixed(1)} 百分位。`, '');
 if (PBO) L.push(`PBO（CSCV，16 段，${PBO.splits} 种划分，在扰动配置之间）：${pct(PBO.pbo)}；样本内最好的配置在样本外的夏普中位数 ${f2(PBO.oosMedian)}。50% 上下说明邻域内的排名是噪声。`, '');
-L.push('**DSR**（试了 N 个配置、挑最好的之后，真实夏普仍大于 0 的概率；括号内为运气门槛 SR0，年化）：', '', `| 试验间夏普方差取 | ${dsrRows[0].cells.map(c => `N=${c.N}`).join(' | ')} |`, `|---|${dsrRows[0].cells.map(() => '---').join('|')}|`);
-for (const r of dsrRows) L.push(`| ${r.label} | ${r.cells.map(c => `${pct(c.dsr, 2)}（${f2(c.sr0)}）`).join(' | ')} |`);
-L.push('', `DSR 要跌破 95%，运气门槛 SR0 得超过 ${f2(sr0Fail)}。DSR 只校正"同一段数据上挑参数"，不管前视、数据时点和执行时机。`, '');
-
 L.push('## 2. 逐模块按事件', '', '逐个关掉模块（规则设为忽略、开关关闭），与完整策略目标不同的日子按间隔 ≤ 5 个交易日合并成事件。贡献 = 完整策略比关掉后多出的对数收益（0.10 ≈ 净值多 10.5%）。自助区间按事件重抽 5000 次。', '',
-  '| 模块 | 关掉后 | 贡献 | 事件（赚的） | t（按事件） | 自助 95% 区间 | 去掉最好 1 次 | 去掉最好 3 次 | 回撤变化 |', '|---|---|---|---|---|---|---|---|---|');
+  '| 模块 | 关掉后 | 贡献 | 事件（赚的） | t（按事件） | 自助 95% 区间 | 去掉最好 1 次 | 去掉最好 3 次 | 回撤变化 | 晚一天＋双倍成本后的贡献（夏普 / 回撤） |', '|---|---|---|---|---|---|---|---|---|---|');
 for (const m of modules) {
-  if (m.error) { L.push(`| ${m.label} | 出错：${m.error.slice(0, 60)} | | | | | | | |`); continue; }
-  L.push(`| ${m.label} | ${fm(m.off)} | ${sg(m.dlog)} | ${m.n}（${m.pos}） | ${Number.isFinite(m.t) ? f2(m.t) : '—'} | [${sg(m.ci[0])}, ${sg(m.ci[1])}] | ${sg(m.drop1)} | ${sg(m.drop3)} | ${m.dMdd >= 0 ? '+' : ''}${(m.dMdd * 100).toFixed(1)}pp |`);
+  if (m.error) { L.push(`| ${m.label} | 出错：${m.error.slice(0, 60)} | | | | | | | | |`); continue; }
+  L.push(`| ${m.label} | ${fm(m.off)} | ${sg(m.dlog)} | ${m.n}（${m.pos}） | ${Number.isFinite(m.t) ? f2(m.t) : '—'} | [${sg(m.ci[0])}, ${sg(m.ci[1])}] | ${sg(m.drop1)} | ${sg(m.drop3)} | ${m.dMdd >= 0 ? '+' : ''}${(m.dMdd * 100).toFixed(1)}pp | ${m.stress.dSharpe >= 0 ? '+' : ''}${f3(m.stress.dSharpe)} / ${m.stress.dMdd >= 0 ? '+' : ''}${(m.stress.dMdd * 100).toFixed(1)}pp |`);
 }
 L.push('', '贡献最大的 3 次事件：', '');
 for (const m of modules.filter(m => !m.error && m.n)) L.push(`- ${m.label}：${m.top.map(e => `${e.from} → ${e.to} ${sg(e.c)}`).join('；')}`);
@@ -225,10 +182,11 @@ L.push('');
 L.push('## 4. 交易成本', '', `引擎已按资产收取单边成本（设置的成本倍数 ${cfg.costMultiplier ?? 1}），年换手 ${f2(base.m.turn_yr)} 倍。`, '', '| 成本 | 年化 / 回撤 / 夏普 |', '|---|---|');
 for (const r of costRows) L.push(`| 现有成本 ×${r.v} | ${fm(r)} |`);
 for (const r of addRows) L.push(`| 每笔额外加单边 ${r.v} 个基点 | ${fm(r)} |`);
-L.push('', '盈亏平衡（每笔额外加的单边成本）：' + breakeven.map(b => `${b.label}：${b.bp === null ? '> 2000' : `约 ${b.bp.toFixed(0)}`} 个基点`).join('；') + '。', '');
+L.push('');
 
 L.push('## 5. 执行延迟', '', '| 执行 | 年化 / 回撤 / 夏普 | 回撤区间 |', '|---|---|---|');
 for (const [i, m] of fixed.entries()) L.push(`| ${i === 0 ? '按时（次日收盘）' : `每笔都晚 ${i} 天`} | ${fm(m)} | ${m.window.join(' → ')} |`);
+L.push(`| 每笔都晚 1 天，成本翻倍 | ${fm(STRESS)} | ${STRESS.drawdown.peakDate} → ${STRESS.drawdown.troughDate} |`);
 L.push('', `每天以概率 p 晚一天（${DELAY_SEEDS} 个种子）：`, '', '| p | 年化中位数 | 回撤中位数 | 最差 10% 回撤 | 回撤 < −50% 的比例 |', '|---|---|---|---|---|');
 for (const d of randomDelay) L.push(`| ${d.p} | ${pct(d.cagr)} | ${pct(d.mdd)} | ${pct(d.worst10)} | ${pct(d.tail, 0)} |`);
 L.push('', '提醒：延迟检验用的引擎常数取默认值；只换执行日，不改信号本身。', '');
@@ -236,8 +194,8 @@ L.push('', '提醒：延迟检验用的引擎常数取默认值；只换执行�
 mkdirSync(OUT, {recursive: true});
 writeFileSync(`${OUT}/report.md`, L.join('\n'));
 writeFileSync(`${OUT}/results.json`, JSON.stringify({options: {draws: DRAWS, seed: SEED, width: WIDTH, delaySeeds: DELAY_SEEDS, quick: !!opt.quick, inputs: INPUTS},
-  base: {metrics: base.m, benchmark: bm}, overall: {sharpe: sr * ANN, skew, kurt, hac, yearly, yearlyT, perturbation: {median: median(drawSR) * ANN, sd: Math.sqrt(V) * ANN, percentile: srPct}, dsr: dsrRows, sr0Fail, pbo: PBO},
-  modules, segments: {n: sr_.length, t: segT, top: [5, 10, 20, 40].map(topShare)}, costs: {rows: [...costRows, ...addRows].map(r => ({kind: r.kind, v: r.v, cagr: r.cagr, mdd: r.mdd, sharpe: r.sharpe})), breakeven},
-  delay: {fixed, random: randomDelay}}, null, 1));
+  base: {metrics: base.m, benchmark: bm}, overall: {sharpe: sr * ANN, skew, kurt, hac, yearly, yearlyT, perturbation: {median: median(drawSR) * ANN, sd: Math.sqrt(V) * ANN, percentile: srPct}, pbo: PBO},
+  modules, segments: {n: sr_.length, t: segT, top: [5, 10, 20, 40].map(topShare)}, costs: {rows: [...costRows, ...addRows].map(r => ({kind: r.kind, v: r.v, cagr: r.cagr, mdd: r.mdd, sharpe: r.sharpe}))},
+  delay: {fixed, stressed: STRESS, random: randomDelay}}, null, 1));
 console.log(L.join('\n'));
 console.log(`\n已写入 ${OUT}/report.md 和 results.json`);

@@ -1,7 +1,7 @@
 // 鲁棒性检验脚本的自检：默认常数下替换后的引擎与原引擎结果一致；替换和参数写入确实生效。
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {loadEngine, loadDelayEngine, run, clone, rule} from './robustness/lib.mjs';
+import {loadEngine, loadDelayEngine, run, clone, rule, scaledStats, sameRisk, newSignals, shiftSignals} from './robustness/lib.mjs';
 import {KNOBS, applyValues, grid, jointDraws} from './robustness/knobs.mjs';
 import '../public/custom-backtest.js';
 
@@ -33,4 +33,40 @@ const cur = {'triangle.days': 40, 'gfsi.value': 3};
 const d1 = jointDraws(cur, {}, 5, 20261212, 0.2), d2 = jointDraws(cur, {}, 5, 20261212, 0.2);
 assert.deepEqual(d1, d2);
 assert.ok(d1.every(v => v['triangle.days'] >= 32 && v['triangle.days'] <= 48 && Number.isInteger(v['triangle.days']) && Math.abs(v['gfsi.value'] - 3) <= 0.6 + 1e-9));
+// 延迟引擎也吃引擎常数：不延迟时与换过常数的引擎一致
+const K = {mom: {lookback: 105}}, EK = loadDelayEngine(K);
+EK.setLag(() => 1);
+assert.equal(nav(run(EK.C, cfg)), nav(run(loadEngine(K), cfg)));
+
+// 缩放：×1 与原指标一致；同风险比较：同一批扰动收益为 0，纯加杠杆不算变好，太深的判不过
+const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
+const one = scaledStats(original.history, [0.5, 1]);
+near(one[1][0], original.metrics.cagr); near(one[1][1], original.metrics.mdd);
+assert.ok(one[0][1] > one[1][1], '减半后回撤应更浅');
+const S = [0.5, 1, 1.5], line = (r, d) => S.map(s => [r * s, -d * s]);
+const b = Array.from({length: 40}, (_, i) => line(0.4 + i / 1000, 0.3 + i / 1000));
+near(sameRisk(b, b, S).gain, 0);
+const lev = b.map(r => S.map((s, i) => [r[i][0] * 1.25, r[i][1] * 1.25]));
+near(sameRisk(b, lev, S).gain, 0); near(sameRisk(b, lev, S).scale, 0.8);
+assert.ok(sameRisk(b, b.map(r => r.map(([c, d]) => [c * 1.1, d])), S).gain > 0);
+assert.equal(sameRisk(b, b.map(r => r.map(([c, d]) => [c, d * 3])), S).gain, null);
+
+// 错位对照：找得出新启用的信号；平移只动这些信号、次数不变，平移 0 天或一整圈时结果不变
+const off = clone(cfg); rule(off, 'red').action = 'ignore'; rule(off, 'triangle').action = 'ignore';
+assert.deepEqual(newSignals(off, cfg), ['red', 'triangle']);
+assert.deepEqual(newSignals(cfg, cfg), []);
+const shifted = k => run(globalThis.CustomBacktest, cfg, {}, undefined, shiftSignals(['red', 'triangle'], k));
+assert.equal(nav(shifted(0)), nav(original));
+assert.notEqual(nav(shifted(100)), nav(original));
+const toy = {dates: ['2021-01-01', '2021-01-04', '2021-01-05', '2021-01-06', '2021-01-07'], signals: [1, 1 | 4, 4, 0, 1], meta: {end: '2021-01-07'},
+  vixTermRelease: {events: {'2021-01-01': true, '2021-01-07': true}}, bbReadings: [0, 1, 0, 0, 0].map(x => ({falling: !!x, confirmed: !!x}))};
+const moved = shiftSignals(['red', 'triangle', 'bbFalling'], 1)(toy, {start: '2021-01-04', end: '2021-01-07'});
+assert.deepEqual(moved.signals, [1, 1 | 4, 4 | 1, 0, 0]);
+assert.deepEqual(moved.vixTermRelease.events, {'2021-01-01': true, '2021-01-04': true});
+assert.deepEqual(moved.bbReadings.map(x => x.falling), [false, false, true, false, false]);
+assert.deepEqual(moved.bbReadings.map(x => x.confirmed), [false, true, false, false, false]);
+
+// Exeter-River（16 套平均）也能跑
+const river = {...clone(cfg), ensemble: {id: 'river-16', scale: 0.85}, end: '2021-12-31'};
+assert.ok(nav(run(globalThis.CustomBacktest, river)) > 0);
 console.log('robustness ok');
