@@ -65,8 +65,9 @@ export function applyValues(cfg, values) {
 
 export function baseValue(cfg, k) { return k.get(cfg); }
 
-// 细扫网格：基准值 ±50%。整数步长 = max(1, round(基准×2.5%))；小数按 2.5% 一步。
-export function grid(k, base) {
+// 细扫网格：基准值 ±width。整数步长 = max(1, round(基准×2.5%))；小数按 2.5% 一步。
+// 先铺 ±50% 的网格再截取，所以不管 width 取多少，落在范围内的点都一样。
+export function grid(k, base, width = 0.2) {
   const out = new Set();
   if (k.int) {
     const step = Math.max(1, Math.round(base * 0.025));
@@ -75,7 +76,7 @@ export function grid(k, base) {
   } else {
     for (let i = -20; i <= 20; i++) out.add(+(base * (1 + i * 0.025)).toFixed(6));
   }
-  return [...out].filter(v => (k.min === undefined || v >= k.min) && (k.max === undefined || v <= k.max)).sort((a, b) => a - b);
+  return [...out].filter(v => Math.abs(v - base) <= Math.abs(base) * width + 1e-9 && (k.min === undefined || v >= k.min) && (k.max === undefined || v <= k.max)).sort((a, b) => a - b);
 }
 
 // 联合扰动的取值：所有参数同时在现值 ±width 内均匀随机取值，n 组。

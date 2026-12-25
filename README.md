@@ -237,6 +237,6 @@ BB 使用 FRED **BAMLH0A1HYBB**（美国 BB 级高收益债期权调整利差，
 
 ## 鲁棒性检验
 
-改策略参数之前运行 `node scripts/robustness/check.mjs`：细扫 31 个参数找孤锋（挪 ±20% 回撤就变差 5pp 以上的参数），并按固定的六条标准判断一个改动是否通过；加规则要先用 `--goal` 申报目标。规则和用法见 `docs/robustness-check.md`，每次检验在 `docs/robustness-log.md` 登记一行。`node scripts/test_robustness.mjs` 检查脚本替换引擎常数后与原引擎结果一致。
+改策略参数之前运行 `node scripts/robustness/check.mjs`：细扫 32 个参数找孤锋（挪 ±20% 回撤就变差 5pp 以上的参数），并按固定的六条标准判断一个改动是否通过；加规则要先用 `--goal` 申报目标。规则和用法见 `docs/robustness-check.md`，每次检验在 `docs/robustness-log.md` 登记一行。`node scripts/test_robustness.mjs` 检查脚本替换引擎常数后与原引擎结果一致。
 
 历史信号输入在上游规则变化后要重算，见 `docs/signal-panel.md`。

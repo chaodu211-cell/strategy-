@@ -11,12 +11,15 @@
 //   基准和候选可用不同的历史信号输入：--inputs 旧输入.json --candidate-inputs 新输入.json（默认都用 public/custom-inputs.json）
 //   GFSI 底部信号也可分开给：--gfsi 基准.json --candidate-gfsi 候选.json（默认都用 public/gfsi-signals.json）
 //
-// 其他参数：--draws 2000 --shifts 400 --seed 20261212 --width 0.2 --split 2016-10-21 --out 目录 --workers N --quick
+// 其他参数：--draws 2000 --shifts 400 --seed 20261212 --width 0.2 --scan 0.2 --split 2016-10-21 --out 目录 --workers N --quick --no-cache
+// --scan 0.5 把逐个挪参数的范围放宽到 ±50%：看更远处的断崖、算规则 R 建议值时用，不影响判定。
+// 细扫和联合扰动的结果存在 .runtime/robustness-cache/（不进 git）；设置、数据、引擎、脚本、抽样都没变时直接读，--no-cache 强制重算。
 // 不给 --settings 时用 tracking/config.json 里正在跟踪的配置。
 import {Worker} from 'node:worker_threads';
 import {availableParallelism} from 'node:os';
-import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
-import {readSettings, clone, median, pct, frozenInputs, quantile, sameRisk, newSignals, loadEngine, run, pack, episodes, stressed} from './lib.mjs';
+import {readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, renameSync, rmSync, statSync, utimesSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {readSettings, clone, median, pct, frozenInputs, quantile, sameRisk, newSignals, loadEngine, run, pack, episodes, stressed, fingerprint} from './lib.mjs';
 import {KNOBS, applyValues, grid, jointDraws} from './knobs.mjs';
 
 // ---------- 参数 ----------
@@ -24,13 +27,14 @@ const argv = process.argv.slice(2), opt = {set: [], cfg: []};
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--quick') opt.quick = true;
+  else if (a === '--no-cache') opt.noCache = true;
   else if (a === '--set') opt.set.push(argv[++i]);
   else if (a === '--cfg') opt.cfg.push(argv[++i]);
   else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i];
   else throw new Error(`看不懂的参数：${a}`);
 }
 const DRAWS = Number(opt.draws ?? (opt.quick ? 16 : 2000));
-const SEED = Number(opt.seed ?? 20261212), WIDTH = Number(opt.width ?? 0.2);
+const SEED = Number(opt.seed ?? 20261212), WIDTH = Number(opt.width ?? 0.2), SCAN = Number(opt.scan ?? 0.2);
 const GOALS = {加收益: ['sharpe', '夏普'], 减风险: ['mdd', '回撤']}, TRIES = Number(opt.tries ?? 1);
 const SPLIT = opt.split ?? '2016-10-21';
 const OUT = opt.out ?? `robustness-report-${new Date().toISOString().slice(0, 10)}`;
@@ -49,6 +53,8 @@ export const RULES = Object.freeze({
   tail: -0.5, tailCap: 0.05,  // 标准 5：联合扰动里回撤 < -50% 的比例不超过 5%
   placeboP: 0.05,         // 标准 6：错位对照 p ≤ 0.05 ÷ 试过的版数
 });
+
+if (!(SCAN >= RULES.neighbourhood && SCAN <= 0.5)) throw new Error('--scan 要在 0.2 到 0.5 之间：标准 3 要用到 ±20%。');
 
 const baseCfg = opt.settings ? readSettings(opt.settings) : clone(JSON.parse(readFileSync(new URL('tracking/config.json', ROOT), 'utf8')).custom);
 let candCfg = null, candValues = {};
@@ -119,12 +125,38 @@ function currentValues(cfg, values) {
 }
 function job(cfg, values, inputs) { const c = clone(cfg); const engine = applyValues(c, values); return {cfg: c, engine, inputs}; }
 
+// ---------- 结果缓存 ----------
+const CACHE = fileURLToPath(new URL('.runtime/robustness-cache/', ROOT)), CACHE_KEEP = 20;
+function readCache(key) {
+  const file = `${CACHE}${key}.json`;
+  if (opt.noCache || !existsSync(file)) return null;
+  try { const x = JSON.parse(readFileSync(file, 'utf8')); utimesSync(file, new Date(), new Date()); return x; }
+  catch { return null; }  // 文件坏了就重算
+}
+function writeCache(key, x) {
+  mkdirSync(CACHE, {recursive: true});
+  const file = `${CACHE}${key}.json`;
+  writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify({savedAt: new Date().toISOString(), ...x})); renameSync(`${file}.${process.pid}.tmp`, file);
+  // 只留最近用过的几份
+  const old = readdirSync(CACHE).filter(f => /^[0-9a-f]{64}\.json$/.test(f)).map(f => ({f, t: statSync(CACHE + f).mtimeMs})).sort((a, b) => b.t - a.t).slice(CACHE_KEEP);
+  for (const {f} of old) rmSync(CACHE + f, {force: true});
+}
+
 // ---------- 细扫 + 联合扰动 ----------
 async function study(name, cfg, values, inputs) {
   const cur = currentValues(cfg, values);
   const scanKnobs = KNOBS.filter(k => k.id in cur && (!opt.quick || k.id in candValues || ['triangle.days', 'yellow.unlock.tdcThreshold'].includes(k.id) || (candCfg && k.get(baseCfg) === undefined && k.get(candCfg) !== undefined)));
+  const panel = frozenInputs(inputs?.panel).panel;
+  const info = {path: inputs?.panel ?? 'public/custom-inputs.json', gfsi: inputs?.gfsi ?? 'public/gfsi-signals.json', inputHash: panel.meta.inputHash, signalRevision: panel.meta.signalRevision};
+  const {name: _, ...rules} = cfg;  // 设置的名字不影响结果
+  const key = fingerprint(inputs, {cfg: rules, values, scan: scanKnobs.map(k => k.id), SCAN, DRAWS, SEED, WIDTH, SPLIT});
+  const hit = readCache(key);
+  if (hit) {
+    process.stderr.write(`${name}：设置、数据和脚本都没变，直接用 ${hit.savedAt} 存下的结果\n`);
+    return {name, cur, base: hit.base, scans: hit.scans, mc: hit.mc, inputs: info, draws: hit.draws, cached: hit.savedAt};
+  }
   const jobs = [job(cfg, values, inputs)], meta = [null];
-  for (const k of scanKnobs) for (const v of grid(k, cur[k.id])) { jobs.push(job(cfg, {...values, [k.id]: v}, inputs)); meta.push({id: k.id, v}); }
+  for (const k of scanKnobs) for (const v of grid(k, cur[k.id], SCAN)) { jobs.push(job(cfg, {...values, [k.id]: v}, inputs)); meta.push({id: k.id, v}); }
   const draws = jointDraws(cur, values, DRAWS, SEED, WIDTH);
   draws.forEach((vals, d) => { jobs.push({...job(cfg, vals, inputs), scales: RULES.scales}); meta.push({draw: d}); });
   const res = await runAll(jobs, name);
@@ -135,8 +167,9 @@ async function study(name, cfg, values, inputs) {
     if (m.id) (scans[m.id] ??= []).push({v: m.v, s});
     else if (s) mc.push(s);
   });
-  const panel = frozenInputs(inputs?.panel).panel;
-  return {name, cur, base, scans, mc, inputs: {path: inputs?.panel ?? 'public/custom-inputs.json', gfsi: inputs?.gfsi ?? 'public/gfsi-signals.json', inputHash: panel.meta.inputHash, signalRevision: panel.meta.signalRevision}, draws: draws.map(d => Object.fromEntries(Object.entries(d).filter(([k]) => !k.includes('#'))))};
+  const used = draws.map(d => Object.fromEntries(Object.entries(d).filter(([k]) => !k.includes('#'))));
+  if (res.every(Boolean)) writeCache(key, {base, scans, mc, draws: used});  // 有回测出错就不存
+  return {name, cur, base, scans, mc, inputs: info, draws: used};
 }
 
 // ---------- 分析 ----------
@@ -238,14 +271,14 @@ const L = [];
 L.push(`# 鲁棒性检验报告`, '', `生成于 ${new Date().toISOString()}，用时 ${((Date.now() - t0) / 60000).toFixed(1)} 分钟。规则见 docs/robustness-check.md。`, '');
 L.push(`联合扰动 ±${WIDTH * 100}%，${DRAWS} 次，种子 ${SEED}${placebo ? `；错位对照 ${placebo.n} 次` : ''}；前后两半分界 ${SPLIT}。${opt.quick ? '**快速模式：只扫少数参数、抽样很少，结果不能用来下结论。**' : ''}`, '');
 const block = (st, ks, mc) => {
-  L.push(`## ${st.name}`, '', `历史信号输入：${st.inputs.path}（版本 ${st.inputs.signalRevision}，哈希 ${st.inputs.inputHash.slice(0, 12)}）；GFSI 底部信号：${st.inputs.gfsi}`, '', `全样本 ${f(st.base.full)}（年化 / 最大回撤 / 夏普），最大回撤区间 ${st.base.full.mddWindow.join(' → ')}`, '',
+  L.push(`## ${st.name}`, '', `历史信号输入：${st.inputs.path}（版本 ${st.inputs.signalRevision}，哈希 ${st.inputs.inputHash.slice(0, 12)}）；GFSI 底部信号：${st.inputs.gfsi}${st.cached ? `。细扫和联合扰动用的是 ${st.cached} 存下的结果` : ''}`, '', `全样本 ${f(st.base.full)}（年化 / 最大回撤 / 夏普），最大回撤区间 ${st.base.full.mddWindow.join(' → ')}`, '',
     `前半 ${f(st.base.A)}；后半 ${f(st.base.B)}`, '',
     `联合扰动：年化中位数 ${pct(mc.cagr)}，夏普中位数 ${mc.sharpe.toFixed(3)}，回撤中位数 ${pct(mc.mdd)}，最差 5% 回撤 ${pct(mc.worst5)}，回撤 < −50% 的比例 ${pct(mc.tail)}（${mc.n} 次）`, '');
   const cl = ks.filter(k => k.cliff);
   L.push(`### 孤锋（±20% 内回撤比现值差 5pp 以上）：${cl.length} 个`, '');
   if (cl.length) {
     L.push('| 参数 | 现值 | ±20% 内最差回撤（在哪） | 往上的断崖 | 往下的断崖 | 规则 R 建议值 |', '|---|---|---|---|---|---|');
-    for (const k of cl) L.push(`| ${k.label} | ${k.value} | ${pct(k.nbWorstMdd)}（${k.nbWorstAt}） | ${k.cliffUp ? `${k.cliffUp.v}（+${pct(k.cliffUp.dist, 0)}，${pct(k.cliffUp.mdd)}）` : '—'} | ${k.cliffDown ? `${k.cliffDown.v}（${pct(k.cliffDown.dist, 0)}，${pct(k.cliffDown.mdd)}）` : '—'} | ${k.ruleR ? `${k.ruleR.v}（邻域最差 ${pct(k.ruleR.worst)}）` : '扫描范围不够'} |`);
+    for (const k of cl) L.push(`| ${k.label} | ${k.value} | ${pct(k.nbWorstMdd)}（${k.nbWorstAt}） | ${k.cliffUp ? `${k.cliffUp.v}（+${pct(k.cliffUp.dist, 0)}，${pct(k.cliffUp.mdd)}）` : '—'} | ${k.cliffDown ? `${k.cliffDown.v}（${pct(k.cliffDown.dist, 0)}，${pct(k.cliffDown.mdd)}）` : '—'} | ${k.ruleR ? `${k.ruleR.v}（邻域最差 ${pct(k.ruleR.worst)}）` : '要加 --scan 0.5'} |`);
     L.push('');
   }
   L.push('<details><summary>全部参数</summary>', '', '| 参数 | 现值 | ±20% 内最差回撤 | ±20% 内年化中位数 | ±20% 内夏普中位数 |', '|---|---|---|---|---|');
@@ -269,7 +302,7 @@ if (candidate) {
 }
 mkdirSync(OUT, {recursive: true});
 writeFileSync(`${OUT}/report.md`, L.join('\n'));
-writeFileSync(`${OUT}/results.json`, JSON.stringify({options: {draws: DRAWS, seed: SEED, width: WIDTH, split: SPLIT, quick: !!opt.quick, rules: RULES},
+writeFileSync(`${OUT}/results.json`, JSON.stringify({options: {draws: DRAWS, seed: SEED, width: WIDTH, scan: SCAN, split: SPLIT, quick: !!opt.quick, rules: RULES},
   baseline: {...baseline, knobs: bKnobs, mcSummary: bMc}, candidate: candidate && {...candidate, knobs: cKnobs, mcSummary: cMc}, verdict, extra}));
 console.log(L.join('\n'));
 console.log(`\n已写入 ${OUT}/report.md 和 results.json`);

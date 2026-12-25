@@ -1,7 +1,9 @@
 // 鲁棒性检验脚本的自检：默认常数下替换后的引擎与原引擎结果一致；替换和参数写入确实生效。
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {loadEngine, loadDelayEngine, run, clone, rule, scaledStats, sameRisk, newSignals, shiftSignals} from './robustness/lib.mjs';
+import {readFile, writeFile, mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {loadEngine, loadDelayEngine, run, clone, rule, scaledStats, sameRisk, newSignals, shiftSignals, fingerprint} from './robustness/lib.mjs';
 import {KNOBS, applyValues, grid, jointDraws} from './robustness/knobs.mjs';
 import '../public/custom-backtest.js';
 
@@ -19,7 +21,20 @@ assert.notEqual(nav(run(loadEngine(engine), cfg)), nav(original), '改动量回�
 
 assert.equal(new Set(KNOBS.map(k => k.id)).size, KNOBS.length, '参数 id 不能重复');
 const days = KNOBS.find(k => k.id === 'triangle.days');
-assert.deepEqual([grid(days, 40)[0], grid(days, 40).at(-1), grid(days, 40).length], [20, 60, 41]);
+assert.deepEqual([grid(days, 40)[0], grid(days, 40).at(-1), grid(days, 40).length], [32, 48, 17]);
+for (const k of KNOBS) for (const v of [0.25, 0.7, 3, 14, 126, 200]) {
+  const wide = grid(k, v, 0.5);
+  assert.deepEqual(grid(k, v), wide.filter(x => Math.abs(x - v) <= v * 0.2 + 1e-9), '收窄扫描只能少点，不能换点');
+}
+// 结果指纹：同样的条件相同；设置、信号文件或引擎输入变了就不同
+const fp = (c, i) => fingerprint(i, {cfg: c});
+assert.equal(fp(cfg), fp(clone(cfg)));
+assert.notEqual(fp(cfg), fp({...cfg, band: 0.2}));
+const altGfsi = join(await mkdtemp(join(tmpdir(), 'rob-')), 'gfsi.json');
+await writeFile(altGfsi, await readFile(new URL('../public/gfsi-signals.json', import.meta.url)));
+assert.equal(fp(cfg, {gfsi: altGfsi}), fp(cfg), '内容相同、路径不同的输入指纹相同');
+await writeFile(altGfsi, '{}');
+assert.notEqual(fp(cfg, {gfsi: altGfsi}), fp(cfg));
 assert.ok(grid(KNOBS.find(k => k.id === 'band'), 0.25).every(v => v <= 0.25));
 // 延迟引擎：不延迟时与原引擎逐位一致；晚一天时结果改变
 const E = loadDelayEngine();

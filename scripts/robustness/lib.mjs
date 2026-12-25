@@ -1,6 +1,7 @@
 // 鲁棒性检验的共用部分：载入回测引擎（可替换引擎内部常数）、构造输入、统计、随机数。
 // 引擎常数的替换靠精确文本匹配；引擎改写后匹配不上会直接报错，不会悄悄跑错。
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -19,6 +20,17 @@ export function frozenInputs(panelPath) {
   const key = panelPath ?? '';
   if (!panels.has(key)) panels.set(key, panelPath ? JSON.parse(readFileSync(panelPath, 'utf8')) : read('public/custom-inputs.json'));
   return {...inputs, panel: panels.get(key)};
+}
+
+// 一次检验结果由什么决定：引擎、检验脚本、全部输入文件的内容，加上 extra（设置、抽样参数等）。有一样变了，指纹就变。
+export function fingerprint(inputs, extra) {
+  const h = createHash('sha256'), add = x => { h.update(String(x.length)); h.update(':'); h.update(x); };
+  for (const f of ['public/custom-backtest.js', 'scripts/robustness/lib.mjs', 'scripts/robustness/knobs.mjs', 'scripts/robustness/worker.mjs', 'scripts/robustness/check.mjs',
+    'public/dgs30.json', 'public/vix-term-release.json', 'public/bb-oas.json', 'public/revision-zero.json', 'public/breadth-signals.json', 'public/river-signals.json']) add(readFileSync(new URL(f, ROOT)));
+  add(readFileSync(inputs?.panel ?? new URL('public/custom-inputs.json', ROOT)));
+  add(readFileSync(inputs?.gfsi ?? new URL('public/gfsi-signals.json', ROOT)));
+  add(process.version); add(JSON.stringify(extra));
+  return h.digest('hex');
 }
 
 // 读网站导出的设置文件（{config:{...}} 或直接是 config）。
