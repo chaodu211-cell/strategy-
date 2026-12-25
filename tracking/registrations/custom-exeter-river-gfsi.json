@@ -1,0 +1,503 @@
+{
+  "schemaVersion": 1,
+  "strategyId": "custom-exeter-river-gfsi",
+  "previousStrategyId": "custom-exeter-river-85",
+  "name": "Exeter-River",
+  "startDate": "2026-12-25",
+  "registeredAt": "2026-12-25T07:47:55Z",
+  "configVersion": "7dce585aa461f80e976c3fd32f235127d64fc694aabdedff77cf9ddfc76c8c62",
+  "basedOn": "custom-exeter-gfsi-top",
+  "previousConfigHash": "926656028cb182f1db17cb9677da3c8c2dd58cdf9cb3ba4c58683f77d9d6c3c7",
+  "nextConfigHash": "5d6c09b4bb93612bd250b94c57116a32cfd3f59723186be956ead01dc5c11900",
+  "previousPointsHash": "ad2f12a5742d46f400d1714238d2ab4ea3485b7fe48c67f583347546114737a2",
+  "previousPointsCount": 8,
+  "previousLastDate": "2026-12-24",
+  "configSnapshot": {
+    "schemaVersion": 1,
+    "name": "Exeter-River",
+    "asset": "momentum",
+    "momentum": {
+      "lookback": 126,
+      "skip": 21,
+      "frequency": "monthly",
+      "buffer": 0,
+      "weakness": {
+        "short": 21,
+        "long": 63,
+        "frequency": "weekly"
+      },
+      "longBond": {
+        "series": "DGS30",
+        "lag": 1,
+        "lookback": 126,
+        "onBp": 50,
+        "offBelowBp": 40
+      },
+      "method": "combined",
+      "lookbackVote": true
+    },
+    "bearGateEnabled": true,
+    "bearGateMethod": "ensemble",
+    "revisionZeroGateReleaseEnabled": true,
+    "drawdownGateEnabled": false,
+    "cccStressBlueLimitEnabled": true,
+    "cccAboveBbConfirmEnabled": true,
+    "cccStressBbReleaseEnabled": true,
+    "gfsiAboveCapEnabled": true,
+    "blueCappedCompareEnabled": true,
+    "baseExposure": 3,
+    "band": 0.1,
+    "costMultiplier": 1,
+    "allowSynthetic": true,
+    "rules": [
+      {
+        "id": "red",
+        "action": "flat",
+        "value": 0,
+        "days": 30,
+        "priority": 99
+      },
+      {
+        "id": "red_ad",
+        "action": "flat",
+        "value": 0,
+        "days": 30,
+        "priority": 99
+      },
+      {
+        "id": "blue",
+        "action": "blue_ladder",
+        "value": 3,
+        "days": 40,
+        "priority": 95,
+        "steps": 10,
+        "onlyIfNotLower": true,
+        "asset": "inherit"
+      },
+      {
+        "id": "blue_soft",
+        "action": "ignore",
+        "value": 1,
+        "days": 20,
+        "priority": 20
+      },
+      {
+        "id": "yellow",
+        "action": "flat",
+        "value": 0,
+        "unlock": {
+          "tdcEnabled": true,
+          "tdcThreshold": 60,
+          "priceEnabled": true,
+          "repairPct": 3,
+          "blueEnabled": true
+        },
+        "priority": 95
+      },
+      {
+        "id": "ccc_top",
+        "action": "scale",
+        "value": 0.7,
+        "days": 63,
+        "priority": 60,
+        "stackWithCredit": true
+      },
+      {
+        "id": "ccc_bot",
+        "action": "ignore",
+        "value": 1,
+        "days": 20,
+        "priority": 40
+      },
+      {
+        "id": "ccc_stress",
+        "action": "scale",
+        "value": 0.25,
+        "days": 1,
+        "priority": 90
+      },
+      {
+        "id": "ccc_above",
+        "action": "scale",
+        "value": 0.5,
+        "days": 1,
+        "priority": 80
+      },
+      {
+        "id": "triangle",
+        "action": "scale",
+        "value": 4,
+        "days": 34,
+        "priority": 99
+      },
+      {
+        "id": "gfsi",
+        "action": "scale",
+        "value": 4,
+        "days": 53,
+        "priority": 94
+      },
+      {
+        "id": "gfsi_top",
+        "action": "flat",
+        "value": 0,
+        "days": 14,
+        "priority": 93
+      }
+    ],
+    "start": "2007-01-03",
+    "end": "2026-10-22",
+    "financingAnnualRate": 0.05,
+    "ensemble": {
+      "id": "river-16",
+      "scale": 0.85,
+      "gfsi": "published"
+    }
+  },
+  "replay": {
+    "start": "2026-12-14",
+    "through": "2026-12-24",
+    "days": 8,
+    "baseline": "2026-10-22",
+    "sourceStrategyId": "custom-exeter-gfsi-top"
+  },
+  "seed": {
+    "date": "2026-12-14",
+    "nav": 0.8949975179426933,
+    "holdings": [
+      [
+        "TQQQ",
+        0.3897234941807482
+      ]
+    ],
+    "cash": 0.6102765058192517
+  },
+  "setsSHA256": "dc9f066c27ea59302beb3cc1624e035f2cff3933acf905c7a9fd217d39e5b591",
+  "signalThrough": "2026-12-23",
+  "signalSources": {
+    "bestWeights": "6e438b66eb92a214834adca2c36ae4c7565f4e75",
+    "credit": "875ad2710981421279af1c79567cf176d1e60953",
+    "gfsi": "b12185193d14bd2097ffafb70e6ac148f8416bdc"
+  },
+  "inputHash": "0956954111bac90577ce268312789641f116a7e65ba7cb401ab7ed77e707a77c",
+  "backtest": {
+    "range": {
+      "start": "2007-01-03",
+      "end": "2026-12-24"
+    },
+    "metrics": {
+      "cagr": 0.8524380224606889,
+      "mdd": -0.29917973747206805,
+      "sharpe": 1.7797040055065572,
+      "vol": 0.3894852750371551,
+      "mult": 222609.3025680529,
+      "turn_yr": 7.7788613140212375,
+      "drawdown": {
+        "value": -0.29917973747206805,
+        "peakDate": "2010-06-18",
+        "troughDate": "2010-07-02",
+        "peakNav": 8.506979412699875,
+        "troughNav": 5.961863545328039,
+        "recoveryDate": "2010-09-15"
+      }
+    }
+  },
+  "initialTarget": {
+    "configVersion": "7dce585aa461f80e976c3fd32f235127d64fc694aabdedff77cf9ddfc76c8c62",
+    "signalDate": "2026-12-23",
+    "weights": {
+      "TQQQ": 0.9208333333333333,
+      "BIL": 0.07916666666666672
+    },
+    "selection": "QQQ",
+    "state": "16 套平均 3.25×，乘 0.85",
+    "reasons": [
+      "16 套参数平均：16 套信号参数各按同一份规则算出目标，等权平均 3.25×，乘仓位系数 0.85 后目标 2.76× 底层敞口，其余持有 BIL。",
+      "各套目标：13 套 4×（GFSI · 抄底仓位）；3 套 0×（黄点预警）。",
+      "选品方法 综合方法。 月度动量（2026-12-01）选 QQQ，QQQ -7.262631%，SOXX -21.979052%，回看投票 SOXX 0/5。 相对走弱未触发。 DGS30 过滤开启，2026-12-22 较 2026-06-24 变动 55 bp。 动量选品结果 QQQ。",
+      "熊市闸门乘数 0.527778，只作用于按常态持有的几套；抄底的几套不受影响。",
+      "BB 利差 2.11%，200 日均线 1.80215%，10 日均线 2.25%。各套的 CCC 高于均线信号和压力封顶按这组读数确认或解除。"
+    ],
+    "ensemble": {
+      "scale": 0.85,
+      "mean": 3.25,
+      "count": 16,
+      "groups": [
+        {
+          "state": "GFSI · 抄底仓位",
+          "exposure": 4,
+          "members": [
+            1,
+            4,
+            5,
+            6,
+            7,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ]
+        },
+        {
+          "state": "黄点预警",
+          "exposure": 0,
+          "members": [
+            2,
+            3,
+            8
+          ]
+        }
+      ],
+      "members": [
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-04-13",
+            "QQQ距52周高点 -2.643256% ≥ -3%"
+          ]
+        },
+        {
+          "x": 0,
+          "rule": "yellow",
+          "date": "2026-11-18",
+          "active": [
+            "yellow",
+            "gfsi",
+            "ccc_above"
+          ]
+        },
+        {
+          "x": 0,
+          "rule": "yellow",
+          "date": "2026-11-18",
+          "active": [
+            "yellow",
+            "gfsi",
+            "ccc_above"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-04-13",
+            "QQQ距52周高点 -2.643256% ≥ -3%"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-03-27",
+            "出现实心蓝点，永久解除本次黄点锁定"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-03-30",
+            "出现实心蓝点，永久解除本次黄点锁定"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-04-13",
+            "QQQ距52周高点 -2.643256% ≥ -3%"
+          ]
+        },
+        {
+          "x": 0,
+          "rule": "yellow",
+          "date": "2026-11-18",
+          "active": [
+            "yellow",
+            "gfsi",
+            "ccc_above"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-03-27",
+            "出现实心蓝点，永久解除本次黄点锁定"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-04-13",
+            "QQQ距52周高点 -2.643256% ≥ -3%"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-04-13",
+            "QQQ距52周高点 -2.643256% ≥ -3%"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-03-27",
+            "出现实心蓝点，永久解除本次黄点锁定"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-03-27",
+            "出现实心蓝点，永久解除本次黄点锁定"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-04-13",
+            "QQQ距52周高点 -2.643256% ≥ -3%"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-04-13",
+            "QQQ距52周高点 -2.643256% ≥ -3%"
+          ]
+        },
+        {
+          "x": 4,
+          "rule": "gfsi",
+          "date": "2026-11-20",
+          "active": [
+            "gfsi",
+            "ccc_above"
+          ],
+          "unlock": [
+            "2026-03-27",
+            "出现实心蓝点，永久解除本次黄点锁定"
+          ]
+        }
+      ],
+      "shared": {
+        "asset": "QQQ",
+        "vol": 0.3446,
+        "cap": 1.4507,
+        "aboveMa10": true,
+        "spread": 13.41,
+        "ma200": 10.8299,
+        "percentile": 90.0794,
+        "bb": 2.11,
+        "bbMa10": 2.25,
+        "bbFalling": true,
+        "bbConfirmed": true,
+        "gate": 0.5278,
+        "gateOff": false,
+        "votes": {
+          "trend": "7/9",
+          "ma": "1/3",
+          "monthly": "0/3",
+          "momentum": "3/3"
+        }
+      }
+    },
+    "bottomEntries": [
+      "gfsi 2026-11-20",
+      null,
+      null,
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      null,
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20",
+      "gfsi 2026-11-20"
+    ],
+    "observedAt": "2026-12-25T07:47:55Z"
+  },
+  "gfsi": {
+    "sourceRevision": "6be9c2fa38cfe28a455646aedb4ddb6aca94861c",
+    "through": "2026-12-24"
+  },
+  "hindsight": "16 套参数在 2026-12-22 抽取，GFSI 顶底在 2026-12-25 选定，此前数据都已看过，登记以前的表现不是独立检验。"
+}

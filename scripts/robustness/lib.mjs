@@ -197,7 +197,8 @@ export function sameRisk(base, cand, scales) {
 // ---------- 错位对照 ----------
 // 信号掩码第 0–8 位；其余是事件序列和两个开关用到的逐日状态。
 const MASK = ['red', 'red_ad', 'blue', 'blue_soft', 'yellow', 'ccc_top', 'ccc_bot', 'ccc_stress', 'ccc_above'];
-const EVENTS = {triangle: 'vixTermRelease', gfsi: 'gfsiSignals', breadth: 'breadthSignals'};
+// 每个事件规则用哪份序列里的哪几张表。GFSI 的底和顶在同一份里，各移各的。
+const EVENTS = {triangle: ['vixTermRelease', 'events'], gfsi: ['gfsiSignals', 'events', 'restarts'], breadth: ['breadthSignals', 'events'], gfsi_top: ['gfsiSignals', 'tops']};
 const SWITCH_SIGNAL = {revisionZeroGateReleaseEnabled: 'rz', cccStressBbReleaseEnabled: 'bbFalling', cccAboveBbConfirmEnabled: 'bbConfirmed'};
 // 候选比基准新启用了哪些有日期可错开的信号。
 export function newSignals(base, cand) {
@@ -219,7 +220,7 @@ export function shiftSignals(keys, shift) {
     const set = x => {
       const y = {...x};
       if (bits) y.signals = x.signals.map((v, t) => (v ?? 0) & ~bits | (x.signals[from(t)] ?? 0) & bits);
-      for (const [k, f] of Object.entries(EVENTS)) if (keys.includes(k)) y[f] = {...x[f], events: move(x[f].events), ...(x[f].restarts ? {restarts: move(x[f].restarts)} : {})};
+      for (const [k, [f, ...lists]] of Object.entries(EVENTS)) if (keys.includes(k) && y[f]) y[f] = {...y[f], ...Object.fromEntries(lists.filter(l => y[f][l]).map(l => [l, move(y[f][l])]))};
       return y;
     };
     const out = set(data);

@@ -4,17 +4,17 @@
   const num=n=>String(Number(Number(n).toFixed(2)));
   const members=point=>point?.ensemble?.groups??[];
   function of(strategy){
-    const c=strategy.configSnapshot,name=strategy.name,e=c.ensemble,band=num(c.band*100);
+    const c=strategy.configSnapshot,name=strategy.name,e=c.ensemble,band=num(c.band*100),top=c.rules.some(r=>r.id==='gfsi_top'&&r.action!=='ignore');
     const date=(strategy.registeredAt||strategy.startDate).slice(0,10);
     if(!e)return {
       tag:'单套参数',
       card:'一套信号参数，直接按规则结果持仓。',
       lead:'一套信号参数，直接按规则结果持仓。跟踪持仓、调仓信号和历史净值。',
       description:`查看 ${name} 策略的目标持仓、调仓依据和历史回测。`,
-      signals:'最优拟合与 CCC 利差决定常态仓位和风控；GFSI、VIX 期限结构与盈利修正给出抄底和解除闸门的时点。',
+      signals:'最优拟合与 CCC 利差决定常态仓位和风控；GFSI 给出底和顶，VIX 期限结构与盈利修正给出抄底和解除闸门的时点。',
       scope:'',
       reasons:'按策略优先级解释',
-      forward:`以 2026-10-22 收盘净值为 1，按当前策略规则续算。虚线表示样本外回放；◇ 表示当日收盘调仓。`,
+      forward:`以 2026-10-22 收盘净值为 1，按当前策略规则续算。虚线表示样本外回放；◇ 表示当日收盘调仓。${top?`GFSI 顶底规则在 ${date} 登记，此前的走势当时已经看得到，不算独立检验。`:''}`,
       history:'使用每日复权收盘行情，以持有 QQQ 为基准。',
       annotation:'',
       caveat:'策略参数和信号设计参考过历史数据，2007–16 年仅作为半样本外区间。历史回测不保证未来表现。',
@@ -25,19 +25,19 @@
       lead:`Exeter 的稳健版。16 套相近的信号参数各按同一份规则算出目标，等权平均，再乘 ${num(e.scale)}，其余持有 BIL${4*e.scale>3+1e-9?'；仓位超过 3 倍的日子要融资':''}。`,
       description:`查看 ${name} 策略的目标持仓、16 套参数的分布和历史回测。`,
       signals:`${name} 与 Exeter 读同一批上游数据，但用 16 套不同的门槛各判断一次，再把 16 个目标平均。`,
-      scope:`下方读数和“已触发／未触发”按上游模型的现用门槛显示，也就是 Exeter 用的那一套。${name} 的 16 套门槛分布在它附近，所以某一套可能更早或更晚触发。盈利修正、BB 利差、动量选品和策略规则对 16 套都一样。`,
+      scope:`下方读数和“已触发／未触发”按上游模型的现用门槛显示，也就是 Exeter 用的那一套。${name} 的 16 套门槛分布在它附近，所以某一套可能更早或更晚触发。${e.gfsi==='published'?'GFSI 的底和顶、':''}盈利修正、BB 利差、动量选品和策略规则对 16 套都一样。`,
       reasons:'按 16 套的分布解释',
-      forward:`以 2026-10-22 收盘净值为 1，与 Exeter 起点相同。虚线表示样本外回放；◇ 表示当日收盘调仓。16 套参数在 ${date} 才抽取和登记，此前的走势当时已经看得到，不算独立检验。`,
+      forward:`以 2026-10-22 收盘净值为 1，与 Exeter 起点相同。虚线表示样本外回放；◇ 表示当日收盘调仓。${top?`16 套参数在 2026-12-22 抽取，GFSI 顶底规则在 ${date} 登记`:`16 套参数在 ${date} 才抽取和登记`}，此前的走势当时已经看得到，不算独立检验。`,
       history:`使用每日复权收盘行情，以持有 QQQ 为基准。每天分别计算 16 套目标，平均后乘 ${num(e.scale)}，再平衡带 ${band} 个百分点。`,
       annotation:`图中的模型信号按上游现用门槛标出；${name} 的 16 套门槛各不相同，实际触发日可能前后错开。`,
-      caveat:`16 套参数取自 Exeter 现用参数附近，在 ${date} 随机抽取后固定，没有按回测挑选。但策略规则和参数中心都参考过历史数据，整段回测仍不是样本外结果。历史回测不保证未来表现。`,
+      caveat:`16 套参数取自 Exeter 现用参数附近，在 ${top?'2026-12-22':date} 随机抽取后固定，没有按回测挑选。但策略规则${top?'、GFSI 顶底':''}和参数中心都参考过历史数据，整段回测仍不是样本外结果。历史回测不保证未来表现。`,
     };
   }
   // 最新目标里，状态以 prefix 开头的有几套。
   const count=(point,prefix)=>members(point).filter(g=>g.state.startsWith(prefix)).reduce((n,g)=>n+g.members.length,0);
   const groupRows=ensemble=>ensemble.groups.map(g=>({count:g.members.length,exposure:num(g.exposure)+'×',state:g.state}));
-  const RULE={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_stress:'CCC 极端压力',ccc_above:'CCC 高于 200 日线',triangle:'vix反转',gfsi:'GFSI 抄底'};
-  const STATE_RULE=[[/^GFSI/,'gfsi'],[/^vix反转/,'triangle'],[/^实心红点/,'red'],[/^空心红点/,'red_ad'],[/^实心蓝点/,'blue'],[/^黄点/,'yellow'],[/^CCC 见顶/,'ccc_top'],[/^信用压力/,'ccc_stress'],[/^利差高于/,'ccc_above']];
+  const RULE={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_stress:'CCC 极端压力',ccc_above:'CCC 高于 200 日线',triangle:'vix反转',gfsi:'GFSI 抄底',gfsi_top:'GFSI 顶'};
+  const STATE_RULE=[[/^GFSI 顶/,'gfsi_top'],[/^GFSI/,'gfsi'],[/^vix反转/,'triangle'],[/^实心红点/,'red'],[/^空心红点/,'red_ad'],[/^实心蓝点/,'blue'],[/^黄点/,'yellow'],[/^CCC 见顶/,'ccc_top'],[/^信用压力/,'ccc_stress'],[/^利差高于/,'ccc_above']];
   // 每套在一个目标里的依据。早先写入账本的点没有 members，只能从状态文字还原规则、闸门和封顶。
   function facts(e){
     if(e.members)return e.members;
@@ -52,7 +52,7 @@
   const VOTES={trend:'200 日线',ma:'收盘与均线',monthly:'月线',momentum:'动量'};
   const move=(a,b,unit='')=>Number.isFinite(a)&&Number.isFinite(b)?`${num(a)}${unit} → ${num(b)}${unit}`:'';
   const note=text=>text?`（${text}）`:'';
-  const BOTTOM=['gfsi','triangle','blue'],FLAT=['red','red_ad','yellow'];
+  const BOTTOM=['gfsi','triangle','blue'],FLAT=['red','red_ad','yellow','gfsi_top'];
   // 改按哪条规则执行时，仓位是什么性质。
   const role=(a,b)=>b.rule===null?'恢复常态仓位':FLAT.includes(b.rule)?'转为空仓':b.rule==='blue'?'转为蓝点分批建仓':BOTTOM.includes(b.rule)?'转为抄底仓位'
     :FLAT.includes(a.rule)?'由空仓恢复部分仓位':/^ccc/.test(a.rule??'')?(b.x>a.x?'减仓放宽':'减仓加重'):'转为减仓';

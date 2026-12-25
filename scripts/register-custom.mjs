@@ -76,7 +76,7 @@ const revisionZero=C.usesRevisionZero(document.config)?await read('public/revisi
 const frozen=C.withRevisionZeroInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),document.config,revisionZero);
 const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
-const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||rule.id==='breadth')||suppliedRules.has(rule.id))};
+const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||rule.id==='breadth'||rule.id==='gfsi_top')||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
 // Legacy exports omitted these false switches. Preserve their version digest on re-import.
 for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled','revisionZeroGateReleaseEnabled','gfsiAboveCapEnabled','blueCappedCompareEnabled']){
@@ -90,8 +90,9 @@ if(C.usesDgs30(custom)){
 }
 if(!isDeepStrictEqual(sourceCopy,custom))throw new Error('文件参数未完整保留。');
 const backtest=C.run(frozen,custom);
-if(C.usesGfsi(custom)&&!isDeepStrictEqual(document.audit?.gfsiSignalDates,backtest.audit.gfsiSignalDates)){
-  throw new Error('GFSI 底部信号记录已更新，请重新生成回测并下载设置。');
+const gfsiKeys=['gfsiSignalDates','gfsiRepeatDates','gfsiTopDates'].filter(key=>backtest.audit[key]);
+if(gfsiKeys.some(key=>!isDeepStrictEqual(document.audit?.[key],backtest.audit[key]))){
+  throw new Error('GFSI 信号记录已更新，请重新生成回测并下载设置。');
 }
 for(const key of ['cagr','mdd','mult','sharpe','turn_yr'])if(document.metrics?.[key]!==undefined&&Math.abs(backtest.metrics[key]-document.metrics[key])>1e-9)throw new Error('文件回测指标未复现 '+key);
 const previousCustom=C.validate({...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)},frozen);
@@ -142,7 +143,7 @@ if(args['replay-previous']==='true'){
   result.state.configHash=result.audit.nextConfigHash=configDigest(result.config);
 }
 result.state=queueTargets(result.state,{[args.id]:latest},args.at);
-if(C.usesGfsi(custom))result.audit.gfsiSignalDates=backtest.audit.gfsiSignalDates;
+for(const key of gfsiKeys)result.audit[key]=backtest.audit[key];
 if(C.usesRevisionZero(custom))result.audit.revisionZero=backtest.audit.revisionZero;
 result.audit.inputHash=document.inputHash;result.audit.backtestMetricsVerified=true;result.audit.initialTarget=result.state.strategies.find(s=>s.id===args.id).pending;
 await mkdir('tracking/registrations',{recursive:true});await save('tracking/registrations/'+args.id+'.json',result.audit);await save('tracking/config.json',result.config);await save('tracking/state.json',result.state);await save('public/forward.json',publicLedger(result.state,result.state.lastCheck));

@@ -101,7 +101,7 @@ const PBO = drawRets.length >= 10 ? pbo(drawRets) : null;
 const variants = [];
 const ruleOn = id => { const r = cfg.rules.find(x => x.id === id); return r && r.action !== 'ignore'; };
 const ignore = id => c => { c.rules.find(r => r.id === id).action = 'ignore'; };
-const RULE_LABEL = {triangle: 'vix反转', gfsi: 'GFSI', blue: '蓝点', red: '红点', red_ad: '红点(AD)', yellow: '黄点', ccc_top: 'CCC见顶', ccc_stress: 'CCC压力', ccc_above: 'CCC高于线', ccc_bot: 'CCC见底', blue_soft: '空心蓝点'};
+const RULE_LABEL = {triangle: 'vix反转', gfsi: 'GFSI', gfsi_top: 'GFSI 顶', blue: '蓝点', red: '红点', red_ad: '红点(AD)', yellow: '黄点', ccc_top: 'CCC见顶', ccc_stress: 'CCC压力', ccc_above: 'CCC高于线', ccc_bot: 'CCC见底', blue_soft: '空心蓝点'};
 for (const r of cfg.rules) if (ruleOn(r.id)) variants.push({id: r.id, label: RULE_LABEL[r.id] ?? r.id, f: ignore(r.id)});
 const bottom = ['triangle', 'gfsi', 'blue'].filter(ruleOn);
 if (bottom.length > 1) variants.push({id: 'bottom', label: `抄底模块合计（${bottom.map(id => RULE_LABEL[id]).join('、')}）`, f: c => bottom.forEach(id => ignore(id)(c))});

@@ -95,25 +95,26 @@
       return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)}${rule.exitOnWarning?` · ${C.WARNING_EXIT_LABEL}`:rule.days?` · ${rule.days} 个交易日`:''} · 优先级 ${rule.priority}</li>`];
     }).join('');
     return currentContent(s)+
-      (config.ensemble?`<section class="strategy-detail-section"><h3>16 套参数怎样合成一个仓位</h3><ol class="strategy-priority"><li>策略规则只有一份，就是下面的登记规则。16 套的区别只在红点、蓝点、黄点、CCC 利差和 GFSI 的 23 个信号门槛。</li><li>每个信号日，16 套各自算出一个目标仓位，然后等权平均。单独一套触发或不触发，只影响总仓位的 1/16。</li><li>平均值乘 ${num(config.ensemble.scale)}，其余放 BIL。</li><li>和实际持仓相差超过 ${pct(config.band).replace('%','')} 个百分点才调仓。任何一套新进入 GFSI 或 vix反转抄底时，次日收盘直接调到目标。</li></ol><div data-river-sets><p class="strategy-loading" role="status">正在读取 16 套参数…</p></div></section>`:'')+
+      (config.ensemble?`<section class="strategy-detail-section"><h3>16 套参数怎样合成一个仓位</h3><ol class="strategy-priority"><li>策略规则只有一份，就是下面的登记规则。16 套的区别只在${config.ensemble.gfsi==='published'?'红点、蓝点、黄点和 CCC 利差的 17 个信号门槛；GFSI 的底和顶，16 套用同一份':'红点、蓝点、黄点、CCC 利差和 GFSI 的 23 个信号门槛'}。</li><li>每个信号日，16 套各自算出一个目标仓位，然后等权平均。单独一套触发或不触发，只影响总仓位的 1/16。</li><li>平均值乘 ${num(config.ensemble.scale)}，其余放 BIL。</li><li>和实际持仓相差超过 ${pct(config.band).replace('%','')} 个百分点才调仓。任何一套新进入 GFSI 或 vix反转抄底时，次日收盘直接调到目标。</li></ol><div data-river-sets><p class="strategy-loading" role="status">正在读取 16 套参数…</p></div></section>`:'')+
       `<section class="strategy-detail-section"><h3>当前依据</h3><ul class="strategy-active-rules">${s.reasons.map(r=>`<li>${esc(r.detail)}</li>`).join('')}</ul></section><section class="strategy-detail-section"><h3>登记规则</h3><p>常态 ${esc(asset)} · ${config.baseExposure} 倍 · 再平衡带 ${pct(config.band)} · 熊市闸门 ${esc(gate)}</p><ul class="strategy-active-rules">${rules}</ul></section>`;
   }
-  // 23 个信号门槛：Exeter 现用值与 16 套的范围。
-  function setsTable({current,sets}){
+  // 各信号门槛：Exeter 现用值与 16 套的范围。GFSI 用发布的信号时，它的 6 个门槛不起作用，不列。
+  function setsTable({current,sets},published){
     const f=x=>String(Number(Number(x).toFixed(2)));
-    const rows=root.StrategyCopy.PARAMS.flatMap(([group,list])=>list.map(([key,label])=>{
+    const params=root.StrategyCopy.PARAMS.filter(([group])=>!(published&&group==='GFSI'));
+    const rows=params.flatMap(([group,list])=>list.map(([key,label])=>{
       const values=sets.map(u=>u[key]);
       return `<tr><td>${esc(group)}</td><td>${esc(label)}</td><td>${f(current[key])}</td><td>${f(Math.min(...values))} ～ ${f(Math.max(...values))}</td></tr>`;
     })).join('');
-    return `<details class="all-rules river-sets"><summary>查看 23 个门槛的取值范围 <span>＋</span></summary><div class="table-scroll"><table><thead><tr><th>信号</th><th>门槛</th><th>Exeter 现用</th><th>16 套范围</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+    return `<details class="all-rules river-sets"><summary>查看 ${params.reduce((n,[,list])=>n+list.length,0)} 个门槛的取值范围 <span>＋</span></summary><div class="table-scroll"><table><thead><tr><th>信号</th><th>门槛</th><th>Exeter 现用</th><th>16 套范围</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
   }
-  async function fillSets(body){
+  async function fillSets(body,published){
     const host=body.querySelector('[data-river-sets]');
     if(!host)return;
     try{
       const response=await fetch('./river-sets.json');
       if(!response.ok)throw new Error('HTTP '+response.status);
-      host.innerHTML=setsTable(await response.json());
+      host.innerHTML=setsTable(await response.json(),published);
     }catch{host.innerHTML='<p class="strategy-data-note" role="status">16 套参数暂未读取成功，重新打开本窗口可再试。</p>';}
   }
   let registryPromise;
@@ -125,7 +126,7 @@
     const dialog=document.querySelector('#strategy-dialog'),body=document.querySelector('#strategy-dialog-body');let returnSelector=null,request=0,selected=null;
     async function show(s){
       const token=++request;
-      if(s.configSnapshot){body.innerHTML=registeredContent(s);body.scrollTop=0;return fillSets(body);}
+      if(s.configSnapshot){body.innerHTML=registeredContent(s);body.scrollTop=0;return fillSets(body,s.configSnapshot.ensemble?.gfsi==='published');}
       body.innerHTML=buildContent(s)+'<p class="strategy-loading" role="status">正在读取本策略的具体规则…</p>';body.scrollTop=0;
       try{const rules=await loadRules();if(!rules[s.id])throw new Error('缺少本策略参数');if(token===request&&dialog.open)body.innerHTML=buildContent(s,rules[s.id]);}
       catch(error){if(token!==request||!dialog.open)return;body.innerHTML=buildContent(s)+'<section class="strategy-detail-section"><p class="strategy-data-note" role="status">具体策略规则暂未读取成功。</p><button class="button" data-retry-strategy>重新读取策略规则</button></section>';body.querySelector('[data-retry-strategy]').addEventListener('click',()=>show(s));}

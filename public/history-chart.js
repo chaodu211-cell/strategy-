@@ -73,7 +73,7 @@
     return {dates:[...daily.dates,...dates],nav:[...original.nav,...tail.nav],benchmark:[...daily.benchmark,...extension.benchmark],
       detail:{...detail,points:{...detail.points,...tail.points},trades:[...detail.trades,...tail.trades]},signalThrough:extension.signalThrough};
   }
-  const customRuleLabels={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',blue_soft:'空心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_bot:'CCC 见底预警',ccc_stress:'信用压力（分位≥95）',ccc_above:'利差高于200日线',triangle:'vix反转',gfsi:'GFSI',breadth:'宽度背离'};
+  const customRuleLabels={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',blue_soft:'空心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_bot:'CCC 见底预警',ccc_stress:'信用压力（分位≥95）',ccc_above:'利差高于200日线',triangle:'vix反转',gfsi:'GFSI',gfsi_top:'GFSI 顶',breadth:'宽度背离'};
   function customReasons(detail, config) {
     // An averaged target already explains itself: the mean, the spread of members, then the shared readings.
     if(detail.ensemble)return (detail.reasons||[]).map(text=>text.replace(/-?\d+\.\d{3,}/g,v=>String(Number(Number(v).toFixed(2)))));

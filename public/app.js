@@ -211,13 +211,19 @@ function renderUpstream(){
   const ruleUse=(id,label,state)=>{const r=registeredRule(id);if(!r||r.action==='ignore')return `${name}：未使用此信号。`;
     const use=`${label}后 ${r.days} 个交易日内，抄底至 ${r.value}× 底层敞口（优先级 ${r.priority}）。`;
     return cfg?.ensemble?`${name}：16 套各用自己的门槛判断，每套在${use}信号日 ${pending?.signalDate??'—'} 有 ${StrategyCopy.count(pending,state)} 套按它持仓。`:`${name}：${use}`;};
-  const g=up.gfsi;
-  if(g)auxCard('model-gfsi',{tag:g.bottomActive?'抄底窗口':'无底部信号',level:g.bottomActive?'active':g.pct3y>=80?'watch':'clear',
-    value:`${g.pct3y}`,sub:`GFSI ${g.gfsi} · 20 日前分位 ${g.pct3yPrev20??'—'} · 读数 ${g.date}`,
-    facts:[g.lastBottom?`最近底部信号 ${g.lastBottom}（${g.bottomRestart?`红边预警重启窗口${g.lastSignal?`，原底部信号 ${g.lastSignal}`:''}；`:''}${g.bottomAge} 个交易日前${g.bottomActive?`，仍在 ${g.windowDays} 日窗口内`:''}）`:'尚无底部信号',
-      g.lastTop?`最近顶部预警 ${g.lastTop.date} · ${g.lastTop.verdict}`:'',
-      ...(g.recent||[]).filter(r=>r.date>(g.lastBottom||'')&&r.kind!=='顶部预警'&&r.kind!=='85% 门槛新增底部').map(r=>`${r.date} ${r.kind}（${r.verdict}，不参与持仓）`)],
-    usage:ruleUse('gfsi','底部信号','GFSI')});
+  const g=up.gfsi,shared=cfg?.ensemble?.gfsi==='published';
+  if(g){
+    const topRule=registeredRule('gfsi_top'),usesTop=topRule&&topRule.action!=='ignore',n=x=>Number.isFinite(x)?fmt(x,1):'—';
+    const topUse=!usesTop?'':` 见顶后 ${topRule.days} 个交易日内${CustomBacktest.actionLabel('gfsi_top',topRule.action)}${topRule.action==='flat'?'':` ${topRule.value}`}（优先级 ${topRule.priority}），每个亮灯日重新起算。`;
+    const bottomRule=registeredRule('gfsi');
+    auxCard('model-gfsi',{tag:g.topActive&&g.bottomActive?'顶、底窗口都在':g.topActive?'顶部窗口':g.bottomActive?'抄底窗口':'无信号',level:g.topActive||g.bottomActive?'active':g.votes>=2||g.weak>=70?'watch':'clear',
+      value:`${g.pct3y}`,sub:`GFSI ${g.gfsi} · 20 日前分位 ${g.pct3yPrev20??'—'} · 读数 ${g.date}`,
+      facts:[g.lastBottom?`最近的底 ${g.lastBottom}${g.bottomRepeat?`（再报底，首报 ${g.lastSignal}）`:''}，${g.bottomAge} 个交易日前${g.bottomActive?`，仍在 ${g.windowDays} 日窗口内`:''}`:'尚无底',
+        g.lastTop?`最近的顶 ${g.lastTop.date}${g.lastTop.why?`（${g.lastTop.why}）`:''}，${g.lastTop.age} 个交易日前${g.topActive?`，仍在 ${g.topDays} 日窗口内`:''}`:'',
+        g.votes!==undefined&&g.votes!==null?`底的条件：${g.votes}/3 个恐慌量表近 10 日到过 80，纳指 20 日 ${n(g.r20)}%`:'',
+        Number.isFinite(g.weak)?`顶的条件：宽度背离 ${n(g.weak)} 分（门槛 70），QQQ 距一年高点 ${n(g.qqqDrawdown)}%`:''],
+      usage:shared&&bottomRule?`${name}：16 套都用这份信号。见底后 ${bottomRule.days} 个交易日内，抄底至 ${bottomRule.value}× 底层敞口（优先级 ${bottomRule.priority}）。${topUse}信号日 ${pending?.signalDate??'—'} 有 ${StrategyCopy.count(pending,'GFSI')-StrategyCopy.count(pending,'GFSI 顶')} 套按底持仓、${StrategyCopy.count(pending,'GFSI 顶')} 套因顶空仓。`:ruleUse('gfsi','见底','GFSI')+topUse});
+  }
   const v=up.vix;
   if(v)auxCard('model-vix',{tag:v.active?'持仓窗口':'未触发',level:v.active?'active':'clear',
     value:v.lastEvent||'—',sub:v.age!==null?`${v.age} 个交易日前 · 数据至 ${v.through}`:'',
@@ -375,12 +381,12 @@ function renderAnnotationControls(collection) {
   const container=$('#annotation-filter-groups');
   if(!container.dataset.ready){
     const groups=[['trade','仓位变化'],['fit','最优拟合'],['credit','信用风险'],['gfsi','GFSI']];
-    const icons={buy:'▲',sell:'▼',add:'⊕',reduce:'⊖',red:'●',red_ad:'○',blue:'●',blue_soft:'○',yellow:'◆',ccc_top:'警',ccc_bot:'缓',ccc_stress:'高',ccc_above:'偏'};
+    const icons={buy:'▲',sell:'▼',add:'⊕',reduce:'⊖',red:'●',red_ad:'○',blue:'●',blue_soft:'○',yellow:'◆',ccc_top:'警',ccc_bot:'缓',ccc_stress:'高',ccc_above:'偏',gfsi:'▲',gfsi_top:'▼'};
     container.innerHTML=groups.map(([group,label])=>`<div class="annotation-filter-row" data-annotation-group="${group}"><span class="annotation-group-label">${label}</span><div>${ModelAnnotations.TYPES.filter(t=>t.group===group).map(t=>`<label class="annotation-filter" style="--annotation-color:${t.color}"><input type="checkbox" data-annotation-filter="${t.id}" checked><i aria-hidden="true">${icons[t.id]||'●'}</i><span>${escapeHTML(t.label)}</span><small data-annotation-count="${t.id}">—</small></label>`).join('')}</div></div>`).join('');
     container.dataset.ready='true';
   }
   $$('[data-annotation-filter]').forEach(input=>input.checked=annotationFilters.has(input.dataset.annotationFilter));
-  $$('[data-annotation-count]').forEach(el=>{el.textContent=el.dataset.annotationCount==='gfsi'||HISTORY_DETAILS?.modelAnnotations?(collection.counts[el.dataset.annotationCount]||0):'—';});
+  $$('[data-annotation-count]').forEach(el=>{el.textContent=el.dataset.annotationCount.startsWith('gfsi')||HISTORY_DETAILS?.modelAnnotations?(collection.counts[el.dataset.annotationCount]||0):'—';});
   $('#annotation-status').textContent=HISTORY_DETAILS?.modelAnnotations?`本区间显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记、${collection.intervals.length} 段信用状态。`:'正在载入历史特殊点位…';
 }
 function attachHistoryRangeControls(){
@@ -487,7 +493,9 @@ function renderCustomHistory({result,readings}) {
   loadHistoryDetails();
   const sourceAnnotations=HISTORY_DETAILS?.modelAnnotations||{},blueUnlock=result.config.rules.find(r=>r.id==='yellow').unlock.blueEnabled;
   const customDescriptions={yellow:'最优拟合趋势下跌预警。黄点按已启用的TDC、价格修复或实心蓝点条件解锁。',blue:blueUnlock?'最优拟合实心蓝点；本次设置启用永久解除黄点锁定，解锁与是否实际抄底分开判断。':'最优拟合实心蓝点；本次设置未启用蓝点解除黄点锁定，操作依本次设置。',blue_soft:'最优拟合空心蓝点；不触发实心蓝点永久解锁，仓位依本次设置。'};
-  const gfsiEvents=result.gfsiDates.map(date=>({date,type:'gfsi',label:'GFSI',description:'GFSI 模型发布的底部信号。'}));
+  const gfsiEvents=[...result.gfsiDates.map(date=>({date,type:'gfsi',label:'GFSI 底',description:'GFSI 仓库发布的底：至少两个恐慌量表到 80 分，且 20 日跌幅够深。'})),
+    ...result.gfsiRepeatDates.map(date=>({date,type:'gfsi',label:'GFSI 再报底',description:'上一次底之后继续恐慌、又跌了 3% 以上，抄底窗口从当天重新起算。'})),
+    ...result.gfsiTopDates.map(date=>({date,type:'gfsi_top',label:'GFSI 顶',description:'GFSI 仓库发布的顶：高位宽度背离，或高位利率急升。'}))].sort((a,b)=>a.date.localeCompare(b.date));
   const annotations={...sourceAnnotations,events:[...(sourceAnnotations.events||[]).map(e=>customDescriptions[e.type]?{...e,description:customDescriptions[e.type]}:e),...gfsiEvents],readings};
   const collection=ModelAnnotations.collect(annotations,detail,range,annotationFilters);renderAnnotationControls(collection);
   $('#annotation-status').textContent=`本区间显示 ${collection.trades.length} 个仓位变动标记、${collection.events.length} 个模型标记。`;
@@ -498,7 +506,7 @@ function renderCustomHistory({result,readings}) {
 function annotationMarkup(collection,normalized,plot) {
   const {x,y,width,height,pad}=plot,plotBottom=height-pad.bottom;
   const specs=Object.fromEntries(ModelAnnotations.TYPES.map(t=>[t.id,t]));
-  const ySlots={red:282,red_ad:289,yellow:296,blue:303,blue_soft:310,gfsi:317,ccc_top:329,ccc_bot:338,ccc_stress_on:347,ccc_stress_off:347,ccc_above_on:356,ccc_above_off:356};
+  const ySlots={red:282,red_ad:289,yellow:296,blue:303,blue_soft:310,gfsi:317,gfsi_top:317,ccc_top:329,ccc_bot:338,ccc_stress_on:347,ccc_stress_off:347,ccc_above_on:356,ccc_above_off:356};
   const eventFilter=type=>type.startsWith('ccc_stress')?'ccc_stress':type.startsWith('ccc_above')?'ccc_above':type;
   const targets=[];
   let background='',tracks=`<g class="model-annotation-tracks"><rect x="${pad.left}" y="274" width="${width-pad.left-pad.right}" height="42" rx="3" class="fit-track-bg"/><rect x="${pad.left}" y="322" width="${width-pad.left-pad.right}" height="43" rx="3" class="credit-track-bg"/><text x="3" y="299" class="annotation-track-label">拟合</text><text x="3" y="348" class="annotation-track-label">信用</text>`;
@@ -512,7 +520,7 @@ function annotationMarkup(collection,normalized,plot) {
   for(const event of collection.events){
     const cx=x(event.date),cy=ySlots[event.type]||338,color=specs[eventFilter(event.type)]?.color||'#a4b69a';
     let shape='';
-    if(event.type==='ccc_top')shape=`<path d="M${cx-3.8},${cy-3} L${cx+3.8},${cy-3} L${cx},${cy+4} Z" fill="${color}"/>`;
+    if(event.type==='ccc_top'||event.type==='gfsi_top')shape=`<path d="M${cx-3.8},${cy-3} L${cx+3.8},${cy-3} L${cx},${cy+4} Z" fill="${color}"/>`;
     else if(event.type==='ccc_bot'||event.type==='gfsi')shape=`<path d="M${cx-3.8},${cy+3} L${cx+3.8},${cy+3} L${cx},${cy-4} Z" fill="${color}"/>`;
     else if(event.type==='yellow'||event.type.startsWith('ccc_stress'))shape=`<path d="M${cx},${cy-3.8} L${cx+3.8},${cy} L${cx},${cy+3.8} L${cx-3.8},${cy} Z" fill="${event.type.endsWith('_off')?'white':color}" stroke="${color}" stroke-width="1"/>`;
     else if(event.type.startsWith('ccc_above'))shape=`<rect x="${cx-2.7}" y="${cy-2.7}" width="5.4" height="5.4" fill="${event.type.endsWith('_off')?'white':color}" stroke="${color}" stroke-width=".9"/>`;

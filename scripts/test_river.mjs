@@ -49,12 +49,13 @@ assert.deepEqual(gfsiSeries([['2026-01-02', '80'], ['2026-01-05', ''], ['2026-01
   {dates: ['2026-01-02', '2026-01-06'], close: [1, 1], percentile: [80, 80]}, '剔除休市日，缺值沿用前值');
 
 // --- Averaging ---
-const exeter = config.custom, scale = .85, river = {...structuredClone(exeter), name: 'Exeter-River', band: .1, ensemble: {id: asset.id, scale}};
+const exeter = config.custom, scale = .85, river = {...structuredClone(exeter), name: 'Exeter-River', band: .1, ensemble: {id: asset.id, scale, gfsi: 'published'}};
 const inputs = cfg => C.extendInputs(panel, null, rates, live.vixTermRelease, cfg, gfsi, bb, revision, breadth, asset);
 const source = inputs(river), end = source.dates.length - 1;
 const valid = cfg => C.validate({...cfg, end: source.meta.end}, source);
 assert.throws(() => valid({...river, ensemble: {id: asset.id, scale: 1.2}}), /仓位系数/);
 assert.throws(() => valid({...river, ensemble: {id: 'other', scale}}), /设置无效/);
+assert.throws(() => valid({...river, ensemble: {id: asset.id, scale, gfsi: 'own'}}), /设置无效/);
 assert.throws(() => C.validate({...river, end: source.meta.end}, {...source, ensembleMembers: undefined}), /缺少 16 套信号/);
 assert.throws(() => C.withEnsembleInputs(source, river, {...asset, through: '2020-01-01'}), /未覆盖/);
 const single = valid(Object.fromEntries(Object.entries(river).filter(([k]) => k !== 'ensemble')));
@@ -75,7 +76,13 @@ const a = run(plain, exeter), b = run({...plain, ensembleMembers: same}, {...exe
 assert.equal(a.history.length, b.history.length);
 a.history.forEach((p, i) => assert.ok(Math.abs(p.nav / b.history[i].nav - 1) < 1e-9, '16 套相同时应与单套逐日一致 ' + p.date));
 const full = C.run(source, {...river, end: source.meta.end}).metrics;
-assert.ok(full.cagr > .68 && full.cagr < .76 && full.mdd > -.37 && full.mdd < -.33, JSON.stringify(full));
+assert.ok(full.cagr > .82 && full.cagr < .91 && full.mdd > -.32 && full.mdd < -.28, JSON.stringify(full));
+// 不带 gfsi 标记的旧登记版仍用 16 套各自算的 GFSI 底，原样不变；去掉标记的新版则不同。
+{
+  const old = (await read('tracking/registrations/custom-exeter-river-85.json')).configSnapshot, data = inputs(old), m = C.run(data, {...old, end: data.meta.end}).metrics;
+  assert.ok(source.ensembleMembers.every(x => !x.gfsiSignals) && data.ensembleMembers.every(x => x.gfsiSignals));
+  assert.ok(Math.abs(m.cagr - .728) < .0006 && Math.abs(m.mdd + .353) < .0006, JSON.stringify(m));
+}
 
 // --- Why the sets moved ---
 {

@@ -30,10 +30,14 @@ const r=revisionSummary({through:'2026-12-11',weekly:[['2026-12-04',-1,-2,0],['2
 assert.equal(r.watch,true);assert.equal(r.active,false);
 
 const daily='date,gfsi,up,n,riskoff,mkt,pct3y\n'+dates.slice(-25).map((d,i)=>`${d},-0.1,7,31,0,100,${60+i}`).join('\n');
-const signals=`date,kind,verdict,pct3y\n${dates[n-40]},顶部预警,误报,40\n${dates[n-10]},底部信号,待验证,81`;
-const g=gfsiSummary(daily,signals,{through:dates.at(-1),events:{[dates[n-10]]:true}},dates);
-assert.equal(g.pct3y,84);assert.equal(g.bottomAge,9);assert.equal(g.bottomActive,true);assert.equal(g.lastTop.date,dates[n-40]);
-const gr=gfsiSummary(daily,signals,{through:dates.at(-1),events:{[dates[n-10]]:true},restarts:{[dates[n-4]]:true}},dates);
-assert.equal(gr.lastBottom,dates[n-4],'红边重启窗口，视为最近底部');assert.equal(gr.bottomAge,3);assert.equal(gr.bottomRestart,true);assert.equal(gr.lastSignal,dates[n-10]);
-assert.equal(g.bottomRestart,false);
+const signals=`date,kind,why,close,how\n${dates[n-12]},顶部预警,宽度,100,回算\n${dates[n-10]},底部信号,恐慌,100,回算`;
+const status={through:dates.at(-1),top:{breadth:{weak:61.8,qqq_dd:-10.4},rate:{fragility:58,y2_63:-.02}},bottom:{votes:2,r20:6.8,high10:{gfsi:68}}};
+const set={through:dates.at(-1),events:{[dates[n-10]]:true},tops:{[dates[n-12]]:true}};
+const g=gfsiSummary(daily,signals,status,set,dates);
+assert.deepEqual(g.lastTop,{date:dates[n-12],age:11,why:'宽度'});assert.equal(g.topActive,true);assert.equal(g.votes,2);assert.equal(g.weak,61.8);
+assert.equal(gfsiSummary(daily,signals,status,set,dates,{top:11}).topActive,false);
+assert.equal(g.pct3y,84);assert.equal(g.bottomAge,9);assert.equal(g.bottomActive,true);
+const gr=gfsiSummary(daily,signals,status,{...set,restarts:{[dates[n-4]]:true}},dates);
+assert.equal(gr.lastBottom,dates[n-4],'再报底重新起算窗口，视为最近的底');assert.equal(gr.bottomAge,3);assert.equal(gr.bottomRepeat,true);assert.equal(gr.lastSignal,dates[n-10]);
+assert.equal(g.bottomRepeat,false);
 console.log('upstream summary tests passed');

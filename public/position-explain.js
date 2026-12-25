@@ -110,7 +110,7 @@
       const m=/乘数 = [^=；]*= ([\d.]+)/.exec(gate)?.[1]??(/常态多头乘数为0/.test(gate)?'0':null);
       const applied=!/本次采用独立配置或原目标已非多头|未生效/.test(gate);
       if(applied&&m!==null){used.push(card(`熊市闸门：× ${num(m)}`,first(tidy(gate)),'当前生效'));nodes.push({label:'熊市闸门',value:'× '+num(m)});}
-      else context.push(`熊市闸门${m!==null?`乘数 ${num(m)}`:''}：${/抄底|GFSI|vix/.test(head||'')?'抄底仓位不受闸门影响':'未作用于本次目标'}。`);
+      else context.push(`熊市闸门${m!==null?`乘数 ${num(m)}`:''}：${/抄底|GFSI(?! 顶)|vix/.test(head||'')?'抄底仓位不受闸门影响':'未作用于本次目标'}。`);
     }
     const dd=find('回撤闸');if(dd)used.push(card('回撤闸',first(tidy(dd)),'当前生效'));
     const cap=find('CCC压力位蓝点限制');

@@ -31,11 +31,27 @@
 
 回测使用 `public/dgs30.json` 的冻结数据。恢复历史输入后可运行 `node scripts/dgs30.mjs` 重新获取快照。选品方法启用长债过滤时必须提供 DGS30 数据，缺少数据或某日输入未提供会直接报错，不会静默关闭长债过滤。每日登记版本启用长债过滤时，跟踪程序只把已发布的滞后收益率写入账本；FRED 尚未发布或暂不可用的日期本次按缺值处理（延续前一日过滤状态）并给出警告，下次运行重新获取。
 
-## GFSI 底部预警
+## GFSI 顶底预警
 
-在「自定义策略」选择 GFSI 的操作、交易日窗口或任何预警退出，以及优先级。默认不响应，初始窗口为 10 个交易日，优先级为 85。抄底仓位采用常态底层和所填的目标敞口，次一交易日收盘执行，沿用 vix反转的融资和仓位限制。
+「自定义策略」里有两行：「GFSI」是底，「GFSI 顶」是顶，默认都不响应。信号来自 [GFSI 仓库](https://github.com/chaodu211-cell/GFSI)，触发条件见它的网页和 README。
 
-日更读取 [GFSI 模型](https://github.com/chaodu211-cell/GFSI) 同一提交的日度数据和信号表，只采用标为「底部信号」的记录，包括「待验证」的信号。标为「85% 门槛新增底部」（红边）的记录不单独开仓：红边当天 GFSI 窗口重新起算，计满所设交易日：窗口仍有效、已自然到期或已被预警退出关闭，都从红边当天重启。自定义回测按模型回填的信号日期回放。每日跟踪按实际观测时间推进，数据尚未覆盖最新信号日时沿用已观测目标。
+- **底**：以常态底层为标的的抄底仓位，次一交易日收盘执行，沿用 vix反转的融资和仓位限制。**再报底**不单独开仓，只让持有天数从当天重新起算：窗口仍有效、已到期或已被预警退出关闭，都一样。
+- **顶**：可选清仓、指定敞口或乘数。每个亮灯日都从当天重新起算持续交易日，按优先级和其他规则竞争。
+
+日更读取同一提交的 `daily.csv`、`signals.csv` 和 `status.json`，存成 `public/gfsi-signals.json`（`events` 底、`restarts` 再报底、`tops` 顶、`through` 信号算到哪天）。数据没覆盖到最新信号日时，沿用已有目标。自定义回测按信号日期回放；2026-12-24 及以前的信号都是事后回算。
+
+### 2026-12-25 起用于 Exeter 和 Exeter-River
+
+底仍是 4 倍、53 个交易日、优先级 94，信号换成新的 14 次底加 3 次再报；新增顶：清仓 14 个交易日，优先级 93。River 的 16 套都用同一份发布的底和顶（`ensemble.gfsi: "published"`），不再各算各的 GFSI 底。
+
+| 2007-01-03 至 2026-10-22 | 年化 | 最大回撤 | 夏普 |
+|---|---:|---:|---:|
+| Exeter 原版（`custom-exeter-15c`） | 96.0% | −37.4% | 1.599 |
+| Exeter 新版（`custom-exeter-gfsi-top`） | 113.7% | −37.4% | 1.852 |
+| Exeter-River 原版（`custom-exeter-river-85`） | 72.8% | −35.3% | 1.551 |
+| Exeter-River 新版（`custom-exeter-river-gfsi`） | 86.4% | −29.9% | 1.795 |
+
+规则是看过全部历史之后选的，前后试过 18 版，都记在 [检验记录](docs/robustness-log.md)。登记以前的净值都是回放，真正的样本外从登记后的首个收盘算起。
 
 ## 宽度背离（可选规则，2026-12-18）
 
@@ -57,18 +73,18 @@
 
 `tracking/state.json` 为连续账本与状态机；`tracking/evidence/` 留存每次成功计算的输入和源版本；`public/forward.json` 为页面曲线；`public/update-status.json` 为最近尝试状态。每个新点记录输入 SHA-256。原策略的历史研究以 2026-10-22 为衔接点，日更回测与每日跟踪按各自的信号时点计算。
 
-## Exeter-River（2026-12-22 登记，同日系数改为 0.85）
+## Exeter-River（2026-12-22 登记，2026-12-25 换用 GFSI 顶底）
 
 Exeter 的稳健版，与 Exeter 并行跟踪，Exeter 本身不变。研究依据见 `docs/robustness-2026-12/optimize.md`。
 
-- **规则**：沿用 Exeter 登记配置。16 套信号参数（`public/river-sets.json`，23 个门槛）各算一个目标，等权平均后乘 0.85，其余持有 BIL；最高 3.4 倍，即 TQQQ 113%，超过 100% 的部分融资。再平衡带 10 个百分点；任何一套新进入 GFSI 或 vix反转抄底时，次一收盘直接调到目标。
+- **规则**：沿用 Exeter 登记配置。16 套信号参数（`public/river-sets.json`，23 个门槛，其中 GFSI 的 6 个从 2026-12-25 起不再起作用）各算一个目标，等权平均后乘 0.85，其余持有 BIL；最高 3.4 倍，即 TQQQ 113%，超过 100% 的部分融资。再平衡带 10 个百分点；任何一套新进入 GFSI 或 vix反转抄底时，次一收盘直接调到目标。
 - **信号**：`lib/river-signals.js` 用上游已发布的数据重算 16 套红、蓝、黄点、CCC、GFSI 和 vix反转。结果存 `public/river-signals.json`，日更只在末尾追加，已写入的日子不再改。VIX 期货价差（S41）先读 best-weights 的历史文件，之后按同一口径取 Cboe 官方结算价。
 - **起点**：样本外检验与 Exeter 一样以 2026-10-22 收盘为 1，账本首个记录也是 2026-12-15。16 套参数在登记当天才抽取，所以登记以前的净值都是回放，真正的样本外从登记后的首个收盘算起。
-- **回测**（2007-01-03 至 2026-12-21）：年化 71.7%，最大回撤 −35.3%，夏普 1.54。同期 Exeter 为 94.0%、−37.4%、1.58。
-- **版本**：当前 `custom-exeter-river-85`（×0.85）。最初登记的 `custom-exeter-river`（×0.75）已归档，它只有登记前的回放，没有真正的样本外记录。
+- **回测**（2007-01-03 至 2026-12-24）：年化 85.2%，最大回撤 −29.9%，夏普 1.78。同期 Exeter 为 111.9%、−37.4%、1.83。
+- **版本**：当前 `custom-exeter-river-gfsi`。`custom-exeter-river-85`（自算 GFSI 底、没有顶）和最初的 `custom-exeter-river`（×0.75）已归档，净值点保留。
 - **独立性**：River 的数据或计算出错只给出警告，不影响 Exeter 和原六套策略。
 
-登记由 `node scripts/register-river.mjs --at <UTC时间>` 完成，登记信息在 `tracking/registrations/custom-exeter-river-85.json`；检验为 `node scripts/test_river.mjs`。网页用 `?strategy=<策略ID>` 记住所选策略，随策略变化的说明文字集中在 `public/strategy-copy.js`。
+登记由 `node scripts/register-river.mjs --at <UTC时间>` 完成，登记信息在 `tracking/registrations/custom-exeter-river-gfsi.json`；检验为 `node scripts/test_river.mjs`。网页用 `?strategy=<策略ID>` 记住所选策略，随策略变化的说明文字集中在 `public/strategy-copy.js`。
 
 ## 数据断更
 

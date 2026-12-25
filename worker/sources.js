@@ -72,30 +72,32 @@ async function headSHA(fetchImpl,repo,force=false) {
   if(!/^[a-f\d]{40}$/.test(value.sha))throw new Error('GitHub 提交标识无效');headCache.set(key,{sha:value.sha,at:Date.now()});return value.sha;
 }
 const rawURL=(repo,sha,path)=>`https://raw.githubusercontent.com/${repo}/${sha}/${path.split('/').map(encodeURIComponent).join('/')}`;
-export function gfsiSignalSnapshot(revision, dailyCSV, signalsCSV) {
+/** 底、再报底、顶。status 是 GFSI 仓库的 status.json：信号算到哪天以它为准，日度表可能先到。 */
+export function gfsiSignalSnapshot(revision, dailyCSV, signalsCSV, status) {
   const daily = parseCSV(dailyCSV);
   if (!daily.length || !daily.every((row, index) => dateValid(row.date) &&
     (index === 0 || row.date > daily[index - 1].date))) throw new Error('GFSI 日度日期无效');
-  const through = daily.findLast(row => row.mkt && Number(row.mkt) > 0 &&
+  const read = daily.findLast(row => row.mkt && Number(row.mkt) > 0 &&
     row.pct3y && Number.isFinite(Number(row.pct3y)))?.date;
-  if (!through) throw new Error('GFSI 缺少有效的日度读数');
+  if (!read) throw new Error('GFSI 缺少有效的日度读数');
+  if (!dateValid(status?.through)) throw new Error('GFSI 状态缺少有效的 through 日期');
+  const through = [read, status.through].sort()[0];
   const signals = parseCSV(signalsCSV);
   if (!signals.length || !signals.every(row => dateValid(row.date) && row.kind)) {
     throw new Error('GFSI 信号表缺少有效的日期或类型');
   }
-  const dates = signals.filter(row => row.kind === '底部信号').map(row => row.date);
-  if (dates.some(date => date > through)) throw new Error('GFSI 底部信号超出日度覆盖范围');
-  // Red-edge marks (85% threshold extra bottoms): they restart an open GFSI window, they never open one.
-  const restarts = signals.filter(row => row.kind === '85% 门槛新增底部' && row.date <= through).map(row => row.date);
-  return {sourceRevision:revision, through, events:Object.fromEntries(dates.sort().map(date => [date,true])),
-    restarts:Object.fromEntries(restarts.sort().map(date => [date,true]))};
+  if (signals.some(row => row.date > through)) throw new Error('GFSI 信号超出日度覆盖范围');
+  const days = kind => Object.fromEntries([...new Set(signals.filter(row => row.kind === kind).map(row => row.date))].sort().map(date => [date,true]));
+  const result = {sourceRevision:revision, through, events:days('底部信号'), restarts:days('再报底'), tops:days('顶部预警')};
+  if (!Object.keys(result.events).length || !Object.keys(result.tops).length) throw new Error('GFSI 信号表缺少底或顶');
+  return result;
 }
 export async function loadGfsiSignals(fetchImpl, previous) {
   const revision = await headSHA(fetchImpl, GFSI_REPO);
-  if (revision === previous?.sourceRevision && previous?.restarts) return previous;
-  const [daily, signals] = await Promise.all(['daily.csv','signals.csv'].map(file =>
+  if (revision === previous?.sourceRevision && previous?.tops) return previous;
+  const [daily, signals, status] = await Promise.all(['daily.csv','signals.csv','status.json'].map(file =>
     fetchText(fetchImpl, rawURL(GFSI_REPO, revision, 'output/web/' + file))));
-  return gfsiSignalSnapshot(revision, daily, signals);
+  return gfsiSignalSnapshot(revision, daily, signals, JSON.parse(status));
 }
 export function breadthSnapshot(dates,flags,snapMap,revision,through){
   if(!Array.isArray(flags)||flags.length!==dates.length||!/^[a-f\d]{40}$/.test(revision||'')||!dateValid(through))return null;

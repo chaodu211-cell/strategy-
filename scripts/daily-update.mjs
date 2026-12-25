@@ -72,7 +72,7 @@ function registeredTarget(settings,panel,rows,river,warn){
   const registered={cccAboveBbConfirmEnabled:false,cccStressBbReleaseEnabled:false,revisionZeroGateReleaseEnabled:false,gfsiAboveCapEnabled:false,blueCappedCompareEnabled:false,...settings,rules:settings.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)};
   const defer=reason=>{warn(reason+`，${settings.name} 暂缓产生新目标。`);return null;};
   if(C.usesTriangle(registered)&&!C.hasTriangleCoverage(panel.vixTermRelease,panel.meta.end))return defer('vix反转信号尚未覆盖最新信号日');
-  if(C.usesGfsi(registered)&&!C.hasGfsiCoverage(panel.gfsiSignals,panel.meta.end))return defer('GFSI 底部信号尚未覆盖最新信号日');
+  if(C.usesGfsi(registered)&&!C.hasGfsiCoverage(panel.gfsiSignals,panel.meta.end))return defer('GFSI 信号尚未覆盖最新信号日');
   if(C.usesBreadth(registered)&&!C.hasBreadthCoverage(panel.breadthSignals,panel.meta.end))return defer('宽度背离信号尚未覆盖最新信号日');
   const source=holdBb(registeredBbInputs(panel,registered,rows,prior?.customHistory,bbOas,{deferOnMissingCoverage:true}),rows);
   if(!source)return defer('BB 利差未覆盖最新 CCC 源观测日');
@@ -356,8 +356,9 @@ if(live){
     if(gfsiSignals?.sourceRevision){
       try{
         const base=`https://raw.githubusercontent.com/chaodu211-cell/GFSI/${gfsiSignals.sourceRevision}/output/web/`;
-        const [daily,signals]=await Promise.all(['daily.csv','signals.csv'].map(file=>fetch(base+file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})));
-        upstream.gfsi=gfsiSummary(daily,signals,gfsiSignals,calendar);
+        const [daily,signals,state]=await Promise.all(['daily.csv','signals.csv','status.json'].map(file=>fetch(base+file).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})));
+        const days=id=>config.custom.rules.find(r=>r.id===id)?.days;
+        upstream.gfsi=gfsiSummary(daily,signals,JSON.parse(state),gfsiSignals,calendar,{bottom:days('gfsi'),top:days('gfsi_top')});
       }catch(error){status.notes.push('GFSI 读数展示暂不可用：'+error.message);}
     }
   }

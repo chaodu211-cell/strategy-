@@ -16,6 +16,8 @@
     {id:'gfsi',label:'GFSI',group:'GFSI 模型',days:10,priority:85,action:'ignore',value:1,canExitOnWarning:true},
     // 宽度背离（最优拟合 2026-12-18 加）：纳指在一年高点 2% 以内、多数成分股掉队。事件序列，默认不响应。
     {id:'breadth',label:'宽度背离',group:'最优拟合',days:30,priority:99,action:'ignore',value:1},
+    // GFSI 顶（GFSI 仓库 2026-12-25 起发布）：宽度背离或利率急升。每个亮灯日重新起算，默认不响应。
+    {id:'gfsi_top',label:'GFSI 顶',group:'GFSI 模型',days:14,priority:93,action:'ignore',value:1},
   ].map(Object.freeze));
   const ACTIONS=Object.freeze({ignore:'不响应',flat:'清仓至 BIL',long:'指定多头敞口',short:'指定纳指空头',scale:'常态敞口 × 乘数',blue_ladder:'蓝点分批建仓'});
   const copy=x=>JSON.parse(JSON.stringify(x));
@@ -25,10 +27,10 @@
   const DATE=/^\d{4}-\d{2}-\d{2}$/;
   const TRIANGLE_INDEX=9, GFSI_INDEX=10, BLUE_INDEX=2;
   const TRIANGLE=RULES[TRIANGLE_INDEX], GFSI=RULES[GFSI_INDEX];
-  const BREADTH_INDEX=11, BREADTH=RULES[BREADTH_INDEX];
+  const BREADTH_INDEX=11, BREADTH=RULES[BREADTH_INDEX], GFSI_TOP=RULES[12];
   const isBottomRule=id=>id===TRIANGLE.id||id===GFSI.id;
   // Rules read from a published event series rather than the nine signal-mask bits.
-  const isEventRule=id=>isBottomRule(id)||id===BREADTH.id;
+  const isEventRule=id=>isBottomRule(id)||id===BREADTH.id||id===GFSI_TOP.id;
   const WARNING_EXIT_LABEL='任何预警退出';
   const WARNING_EXIT_IDS=new Set(['red','red_ad','yellow','ccc_top','ccc_stress','ccc_above']);
   const LEGACY_TRIANGLE={...TRIANGLE,action:'ignore'};
@@ -38,7 +40,9 @@
   const actionLabel=(id,action)=>isBottomFishing({id,action})?'抄底仓位（常态底层 n 倍）':ACTIONS[action];
   const ruleValueMax=(id,action)=>isBottomRule(id)&&['scale','flat','ignore'].includes(action)?10:3;
   const usesTriangle=cfg=>cfg.rules?.some(r=>r.id===TRIANGLE.id&&r.action!=='ignore')===true;
-  const usesGfsi=cfg=>cfg.rules?.some(r=>r.id===GFSI.id&&r.action!=='ignore')===true;
+  // 底和顶在同一份 GFSI 信号里，用到哪一种都要等它覆盖。
+  const usesGfsiTop=cfg=>cfg.rules?.some(r=>r.id===GFSI_TOP.id&&r.action!=='ignore')===true;
+  const usesGfsi=cfg=>usesGfsiTop(cfg)||cfg.rules?.some(r=>r.id===GFSI.id&&r.action!=='ignore')===true;
   const usesBreadth=cfg=>cfg.rules?.some(r=>r.id===BREADTH.id&&r.action!=='ignore')===true;
   const usesBb=cfg=>cfg.cccAboveBbConfirmEnabled===true||cfg.cccStressBbReleaseEnabled===true;
   const usesRevisionZero=cfg=>(cfg.bearGateEnabled===undefined?cfg.bear200Enabled:cfg.bearGateEnabled)===true&&cfg.revisionZeroGateReleaseEnabled===true;
@@ -132,7 +136,8 @@
     return {...data,bbReadings,bbThrough:asset.through,bbCSVHash:asset.csvSHA256};
   }
   // 多套平均（Exeter-River）：16 套信号参数各算一个目标，等权平均后乘仓位系数。策略规则只有一份，
-  // 每套只换信号。掩码第 0–8 位与 signals 同序，9 = vix反转，10 = GFSI 底部或红边重启（lib/river-signals.js）。
+  // 每套只换信号。掩码第 0–8 位与 signals 同序，9 = vix反转，10 = 各套按旧规则自算的 GFSI 底部（lib/river-signals.js）。
+  // ensemble.gfsi 为 'published' 时不用第 10 位，16 套都用 GFSI 仓库发布的底；GFSI 顶一律用发布的。
   const RIVER={id:'river-16',count:16};
   const usesEnsemble=cfg=>cfg.ensemble!==undefined;
   function hasEnsembleCoverage(asset,end){
@@ -151,7 +156,7 @@
         if(code&512)triangle[date]=true;
         if(code&1024)gfsi[date]=true;
       }
-      return {signals,vixTermRelease:{through:asset.through,events:triangle},gfsiSignals:{through:asset.through,events:gfsi,restarts:{}}};
+      return {signals,vixTermRelease:{through:asset.through,events:triangle},...(config.ensemble.gfsi==='published'?{}:{gfsiSignals:{through:asset.through,events:gfsi,restarts:{},...(data.gfsiSignals?.tops?{tops:data.gfsiSignals.tops}:{})}})};
     });
     return {...data,ensembleMembers};
   }
@@ -218,7 +223,7 @@
     const confirmation=bb.ma200===null?'未就绪，按确认处理':bb.confirmed?'是':'否';
     return `BB ${value(bb.value)} · BB200 ${value(bb.ma200)} · BB10 ${value(bb.ma10)}。确认 ${confirmation}，回落 ${bb.falling?'是':'否'}。因BB未确认跳过高于线规则：${bb.aboveSkipped?'是':'否'}。因BB回落且纳指高于10日线解除封顶：${bb.capReleased?'是，保留原目标':'否'}。`;
   }
-  // A red-edge GFSI mark (re)starts the GFSI window from that day: open, expired, or closed by a warning exit.
+  // A repeat bottom (再报底; before 2026-12-25 the red-edge mark) (re)starts the GFSI window from that day: open, expired, or closed by a warning exit.
   function gfsiRestart(data,t){
     return Object.hasOwn(data.gfsiSignals?.restarts??{},data.dates[t]);
   }
@@ -226,8 +231,8 @@
     return /^[0-9a-f]{40}$/.test(series?.sourceRevision||'')&&DATE.test(series.through||'')&&series.through>=end&&
       series.events&&typeof series.events==='object'&&!Array.isArray(series.events)&&
       Object.entries(series.events).every(([day,flag])=>DATE.test(day)&&day<=series.through&&flag===true)&&
-      (series.restarts===undefined||(series.restarts&&typeof series.restarts==='object'&&!Array.isArray(series.restarts)&&
-      Object.entries(series.restarts).every(([day,flag])=>DATE.test(day)&&day<=series.through&&flag===true)));
+      [series.restarts,series.tops].every(list=>list===undefined||(list&&typeof list==='object'&&!Array.isArray(list)&&
+      Object.entries(list).every(([day,flag])=>DATE.test(day)&&day<=series.through&&flag===true)));
   }
   // events: every lit day of the best-weights 宽度背离 flag (gate on, score >= 80 for 3 days), keyed by date.
   function hasBreadthCoverage(series,end){
@@ -303,7 +308,7 @@
     if(!Array.isArray(c.rules)||c.rules.some(r=>!r)||new Set(c.rules.map(r=>r.id)).size!==c.rules.length||
       c.rules.some(r=>!RULES.some(known=>known.id===r.id)))throw new Error('每个预警须有且仅有一条设置。');
     c.rules=RULES.map(r=>{
-      const rule=c.rules.find(x=>x.id===r.id)??(r===TRIANGLE?LEGACY_TRIANGLE:r===GFSI?GFSI:r===BREADTH?BREADTH:null);if(!rule||!Object.hasOwn(ACTIONS,rule.action))throw new Error(`${r.label}操作无效。`);
+      const rule=c.rules.find(x=>x.id===r.id)??(r===TRIANGLE?LEGACY_TRIANGLE:r===GFSI?GFSI:r===BREADTH||r===GFSI_TOP?r:null);if(!rule||!Object.hasOwn(ACTIONS,rule.action))throw new Error(`${r.label}操作无效。`);
       if(rule.action==='blue_ladder'&&r.id!=='blue')throw new Error('分批建仓只适用于实心蓝点。');
       if(rule.action==='blue_ladder'){if(typeof rule.value!=='number'||!Number.isFinite(rule.value)||rule.value<0)throw new Error('蓝点 x 须为非负有限数，不设人为上限。');}
       else bound(rule.value,0,ruleValueMax(r.id,rule.action),r.label+(rule.action==='scale'?'乘数':'敞口'));
@@ -329,8 +334,8 @@
       return{id:r.id,action:rule.action,value:rule.value,...(r.conditional?{unlock}:{days:rule.action==='blue_ladder'?40:rule.days}),...(rule.exitOnWarning?{exitOnWarning:true}:{}),priority:rule.priority,...(r.id==='ccc_top'?{stackWithCredit}:{}),...(r.id==='blue'?{steps,onlyIfNotLower,asset}:{})};
     });
     if(c.ensemble!==undefined){
-      const {id,scale}=c.ensemble??{};
-      if(id!==RIVER.id||Object.keys(c.ensemble).length!==2)throw new Error('多套平均设置无效。');
+      const {id,scale,gfsi}=c.ensemble??{};
+      if(id!==RIVER.id||(gfsi!==undefined&&gfsi!=='published')||Object.keys(c.ensemble).length!==(gfsi===undefined?2:3))throw new Error('多套平均设置无效。');
       bound(scale,.05,1,'仓位系数');
       if(c.drawdownGateEnabled)throw new Error('多套平均不支持回撤闸。');
       if(data&&data.ensembleMembers?.length!==RIVER.count)throw new Error('缺少 16 套信号数据。');
@@ -342,7 +347,8 @@
         throw new Error(`BB 利差数据未覆盖 CCC 源观测日 ${end}。`);
     }
     if(data&&usesTriangle(c)&&!hasTriangleCoverage(data.vixTermRelease,signalEnd))throw new Error('vix反转信号未覆盖所选回测结束日。');
-    if(data&&usesGfsi(c)&&!hasGfsiCoverage(data.gfsiSignals,signalEnd))throw new Error('GFSI 底部信号未覆盖所选回测结束日。');
+    if(data&&usesGfsi(c)&&!hasGfsiCoverage(data.gfsiSignals,signalEnd))throw new Error('GFSI 信号未覆盖所选回测结束日。');
+    if(data&&usesGfsiTop(c)&&!data.gfsiSignals.tops)throw new Error('GFSI 信号里没有顶，请刷新后重试。');
     if(data&&usesBreadth(c)&&!hasBreadthCoverage(data.breadthSignals,signalEnd))throw new Error('宽度背离信号未覆盖所选回测结束日。');
     const method=c.momentum?.method;
     if(method!==undefined&&(typeof method!=='string'||!Object.hasOwn(MOMENTUM_METHODS,method)))throw new Error('动量选品方法无效。');
@@ -360,6 +366,8 @@
       const eventSeries=r===TRIANGLE?data.vixTermRelease:data.gfsiSignals;
       const triggered=isBottomRule(r.id)
         ? cfg.rules[i].action!=='ignore'&&(Object.hasOwn(eventSeries?.events??{},data.dates[t])||(r===GFSI&&gfsiRestart(data,t)))
+        : r===GFSI_TOP
+        ? cfg.rules[i].action!=='ignore'&&Object.hasOwn(data.gfsiSignals?.tops??{},data.dates[t])
         : r===BREADTH
         ? cfg.rules[i].action!=='ignore'&&Object.hasOwn(data.breadthSignals?.events??{},data.dates[t])
         : mask&(1<<i);
@@ -915,9 +923,9 @@
       history.push({date,nav});benchmark.push({date,nav:benchmarkNav});turnover.push(turn);
     }
     const metrics=stats(history,turnover),benchmarkMetrics=stats(benchmark,turnover.map(()=>0));
-    return{config:cfg,range:{start:data.dates[start],end:data.dates[end]},history,benchmark,metrics,benchmarkMetrics,gfsiDates:hasGfsiCoverage(data.gfsiSignals,cfg.start)
-      ?data.dates.slice(start,end+1).filter(date=>Object.hasOwn(data.gfsiSignals.events,date)):[],details:{points,trades},...(cfg.ensemble?{latestTarget:{signalDate:data.dates[targets.length-1],ensemble:targets.at(-1).ensemble}}:{}),audit:{inputHash:data.meta.inputHash,...(usesBb(cfg)?{bbCSVHash:data.bbCSVHash}:{}),...(usesGfsi(cfg)?{gfsiSignalDates:Object.keys(data.gfsiSignals.events).filter(date=>date<=cfg.end).sort()}:{}),...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),...(usesRevisionZero(cfg)?{revisionZero:data.revisionZeroSource}:{}),days:history.length,bearGateDays,bearGateAppliedDays,revZeroReleaseDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
+    const gfsiMarks=key=>hasGfsiCoverage(data.gfsiSignals,cfg.start)?data.dates.slice(start,end+1).filter(date=>Object.hasOwn(data.gfsiSignals[key]??{},date)):[];
+    return{config:cfg,range:{start:data.dates[start],end:data.dates[end]},history,benchmark,metrics,benchmarkMetrics,gfsiDates:gfsiMarks('events'),gfsiRepeatDates:gfsiMarks('restarts'),gfsiTopDates:gfsiMarks('tops'),details:{points,trades},...(cfg.ensemble?{latestTarget:{signalDate:data.dates[targets.length-1],ensemble:targets.at(-1).ensemble}}:{}),audit:{inputHash:data.meta.inputHash,...(usesBb(cfg)?{bbCSVHash:data.bbCSVHash}:{}),...(usesGfsi(cfg)?{gfsiSignalDates:Object.keys(data.gfsiSignals.events).filter(date=>date<=cfg.end).sort(),...(usesGfsiTop(cfg)?{gfsiRepeatDates:Object.keys(data.gfsiSignals.restarts??{}).filter(date=>date<=cfg.end).sort(),gfsiTopDates:Object.keys(data.gfsiSignals.tops).filter(date=>date<=cfg.end).sort()}:{})}:{}),...(data.meta.dgs30CSVHash?{dgs30CSVHash:data.meta.dgs30CSVHash}:{}),...(usesRevisionZero(cfg)?{revisionZero:data.revisionZeroSource}:{}),days:history.length,bearGateDays,bearGateAppliedDays,revZeroReleaseDays,drawdownGateDays,drawdownGateAppliedDays,cccStressBlueLimitDays,limitedDays,syntheticDays,rebalanceDays,costPaid,financingDays,financingInterestPaid,financingAnnualRate:FINANCING_RATE},sourceMeta:copy(data.meta)};
   }
   function readings(data,cfg={}){return Object.fromEntries(data.dates.flatMap((d,i)=>{const v=data.readings[i],mask=data.signals[i];return v?[[d,{temperature:v[0],tdc:v[1],creditSpread:v[2],creditMA200:v[3],creditPercentile:v[4],creditSourceDate:v[5],creditStress:!!(mask&(1<<7)),creditAbove:!!(effectiveMask(data,cfg,i)&ABOVE_MASK),...(usesBb(cfg)?{creditAboveRaw:!!(mask&ABOVE_MASK),bb:data.bbReadings[i]}:{})}]]:[];}));}
-  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,MOMENTUM_VOTE_LOOKBACKS,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,usesGfsi,hasGfsiCoverage,usesBreadth,hasBreadthCoverage,usesBb,withBbInputs,bbReason,usesRevisionZero,revisionZeroEvents,withRevisionZeroInputs,revisionZeroReason,isBottomRule,usesEnsemble,hasEnsembleCoverage,withEnsembleInputs,entersBottom,resolveTarget,targetSeries,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
+  root.CustomBacktest=Object.freeze({RULES,ACTIONS,WARNING_EXIT_LABEL,actionLabel,MOMENTUM_METHODS,DEFAULT_MOMENTUM_METHOD,MOMENTUM_VOTE_LOOKBACKS,BEAR_GATE_METHODS,DEFAULT_BEAR_GATE_METHOD,bearGateEnsemble,defaults,validate,ruleValueMax,usesMomentum,usesDgs30,usesTriangle,hasTriangleCoverage,usesGfsi,usesGfsiTop,hasGfsiCoverage,usesBreadth,hasBreadthCoverage,usesBb,withBbInputs,bbReason,usesRevisionZero,revisionZeroEvents,withRevisionZeroInputs,revisionZeroReason,isBottomRule,usesEnsemble,hasEnsembleCoverage,withEnsembleInputs,entersBottom,resolveTarget,targetSeries,publishedTarget,bearGate200,momentumChoice,stats,extendInputs,run,readings});
 })(typeof window!=='undefined'?window:globalThis);
