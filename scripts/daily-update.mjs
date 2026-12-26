@@ -84,6 +84,7 @@ function registeredTarget(settings,panel,rows,river,warn){
       warn('盈利修正周报未更新到 '+friday+(!accel?'':weeks<=C.REVISION_ACCEL_CARRY?`，加速灯沿用 ${through} 的读数`:'，加速灯按熄灭处理'));
     }
   }
+  if(C.usesSeason(registered)&&!revisionZero?.season?.rows.some(([month])=>month===panel.meta.end.slice(0,7)))warn(`财报季灯没有 ${panel.meta.end.slice(0,7)} 的读数，空仓时不做空`);
   const revised=registeredRevisionInputs(source,registered,revisionZero);
   let inputs=revised.inputs,last=panel.dates.length-1;
   if(C.usesEnsemble(registered)){
@@ -213,7 +214,7 @@ try{
   if(anyUses(C.usesGfsi))evidence.gfsiSignals=gfsiSignals;
   if(anyUses(C.usesBreadth))evidence.breadthSignals=breadthSignals;
   if(anyUses(C.usesBb))evidence.bbOas={commitSHA:bbOas?.commitSHA,csvSHA256:bbOas?.csvSHA256,through:bbOas?.through};
-  if(anyUses(c=>C.usesRevisionZero(c)||C.usesRevisionAccel(c))&&revisionZero){
+  if(anyUses(c=>C.usesRevisionZero(c)||C.usesRevisionAccel(c)||C.usesSeason(c))&&revisionZero){
     const {commitSHA,htmlSHA256,through}=revisionZero;
     evidence.revisionZero={commitSHA,htmlSHA256,through};
   }

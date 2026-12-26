@@ -72,12 +72,12 @@ if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))exportPanel.gfsiSignal
 if(C.usesBreadth(document.config)||C.usesBreadth(config.custom))exportPanel.breadthSignals=panel.breadthSignals=await read('public/breadth-signals.json');
 const bbConfig=C.usesBb(document.config)?document.config:config.custom;
 const bbOas=C.usesBb(bbConfig)?await read('public/bb-oas.json'):null;
-const usesRevision=C.usesRevisionZero(document.config)||C.usesRevisionAccel(document.config);
+const usesRevision=C.usesRevisionZero(document.config)||C.usesRevisionAccel(document.config)||C.usesSeason(document.config);
 const revisionZero=usesRevision?await read('public/revision-zero.json').then(validateRevisionZeroAsset):null;
 const frozen=C.withRevisionInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),document.config,revisionZero);
 const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
-const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||['breadth','gfsi_top','rev_accel'].includes(rule.id))||suppliedRules.has(rule.id))};
+const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||['breadth','gfsi_top','rev_accel','season'].includes(rule.id))||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
 // Legacy exports omitted these false switches. Preserve their version digest on re-import.
 for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled','revisionZeroGateReleaseEnabled','gfsiAboveCapEnabled','blueCappedCompareEnabled']){

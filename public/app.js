@@ -231,11 +231,13 @@ function renderUpstream(){
     usage:ruleUse('triangle','触发','vix反转')});
   const r=up.revision;
   if(r){const sign=n=>Number.isFinite(n)?(n>0?'+':'')+fmt(n,2):'—',light=r.accel;
-    const accel=registeredRule('rev_accel'),uses=[accel&&accel.action==='long'?`加速灯亮时，常态 ${x2(cfg.baseExposure)} 提高到 ${x2(accel.value)}（优先级 ${accel.priority}，熊市闸门照常缩减），熄灯后调回。`:'',
+    const accel=registeredRule('rev_accel'),season=registeredRule('season'),quarter=r.season,uses=[accel&&accel.action==='long'?`加速灯亮时，常态 ${x2(cfg.baseExposure)} 提高到 ${x2(accel.value)}（优先级 ${accel.priority}，熊市闸门照常缩减），熄灯后调回。`:'',
+      season&&season.action==='short'&&season.value>0?`财报季灯灭的月份，按其他规则空仓的日子改为做空纳指 ${x2(season.value)}；有仓位的日子不动。`:'',
       cfg?.revisionZeroGateReleaseEnabled&&cfg?.bearGateEnabled?`零点后暂停熊市闸门 ${r.windowDays} 个交易日。`:''].filter(Boolean);
     auxCard('model-revision',{tag:[light?.on?'加速灯亮':'',r.active?'闸门暂停中':''].filter(Boolean).join(' · ')||(r.watch?'下修加速':'未触发'),level:light?.on||r.active?'active':r.watch?'watch':'clear',
     value:Number.isFinite(r.x13)?`${sign(r.x13)}%`:'—',sub:`8 周二阶导 ${sign(r.a8)}% · 周报 ${r.date}`,
     facts:[light?`加速灯${light.on?`亮，自 ${light.since} 周报起`:`灭${light.last?`，上次亮到 ${light.last} 周报`:''}`}（纯修正与二阶导都大于 0 时亮）`:'',
+      quarter?`财报季灯 ${quarter.month} ${quarter.on?'亮':'灭'}${quarter.next.length?`；${quarter.next.map(m=>`${m.month.slice(5)} 月${m.on?'亮':'灭'}`).join('、')}`:''}（按最近四个财报月的涨跌推算下个月，低于长期平均为灭）`:'',
       r.lastEvent?`最近零点 ${r.lastEvent}${r.active?`，熊市闸门暂停 ${r.windowDays} 个交易日内`:''}`:'尚无零点',
       '零点：13 周纯修正为负时，8 周二阶导由负转正（下修速度见顶）。'],
     usage:uses.length?`${name}：${uses.join('')}${cfg.ensemble?'对 16 套相同。':''}`:`${name}：未使用此信号。`});}
@@ -361,7 +363,7 @@ function ensembleReasons(s){
   html+=rows.map(r=>reasonCard(`${r.count} 套 ${r.exposure}`,`占 ${r.count}/${count}`,`${r.state}。`,r.exposure==='0×'?'muted':'active')).join('');
   const context=[];
   const momentum=find('选品方法');if(momentum)context.push(tidyNumbers(momentum.replace(/^选品方法 /,'动量选品（').replace(/。 /,'）：').replace(/\s+/g,' ')));
-  for(const prefix of ['加速灯','熊市闸门','盈利修正'])if(find(prefix))context.push(tidyNumbers(find(prefix)));
+  for(const prefix of ['加速灯','熊市闸门','盈利修正','财报季灯'])if(find(prefix))context.push(tidyNumbers(find(prefix)));
   const bb=find('BB 利差');if(bb)context.push(tidyNumbers(bb));
   if(context.length){html+='<p class="reason-group-title">对各套都一样的部分</p>';html+=reasonCard('选品、闸门与 BB 读数','',context.join(' '),'muted');}
   html+=`<details class="all-rules"><summary>查看完整持仓依据（${reasons.length} 条） <span>＋</span></summary><div>${reasons.map(t=>`<p>${escapeHTML(t)}</p>`).join('')}</div></details>`;

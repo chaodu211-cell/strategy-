@@ -48,6 +48,11 @@ const cur = {'triangle.days': 40, 'gfsi.value': 3};
 const d1 = jointDraws(cur, {}, 5, 20261212, 0.2), d2 = jointDraws(cur, {}, 5, 20261212, 0.2);
 assert.deepEqual(d1, d2);
 assert.ok(d1.every(v => v['triangle.days'] >= 32 && v['triangle.days'] <= 48 && Number.isInteger(v['triangle.days']) && Math.abs(v['gfsi.value'] - 3) <= 0.6 + 1e-9));
+// 后加的参数各用一串随机数：多一个参数，别的参数抽到的数不变
+const withAccel = {...cur, 'rev_accel.value': 4}, drop = v => Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith('season.')));
+const d3 = jointDraws(withAccel, {}, 5, 20261212, 0.2), d4 = jointDraws({...withAccel, 'season.value': 1}, {}, 5, 20261212, 0.2);
+assert.deepEqual(d4.map(drop), d3);
+assert.ok(d4.every(v => Math.abs(v['season.value'] - 1) <= 0.2 + 1e-9 && Math.abs(v['season.value'] - v['rev_accel.value'] / 4) > 1e-9));
 // 延迟引擎也吃引擎常数：不延迟时与换过常数的引擎一致
 const K = {mom: {lookback: 105}}, EK = loadDelayEngine(K);
 EK.setLag(() => 1);
@@ -80,6 +85,14 @@ assert.deepEqual(moved.signals, [1, 1 | 4, 4 | 1, 0, 0]);
 assert.deepEqual(moved.vixTermRelease.events, {'2021-01-01': true, '2021-01-04': true});
 assert.deepEqual(moved.bbReadings.map(x => x.falling), [false, false, true, false, false]);
 assert.deepEqual(moved.bbReadings.map(x => x.confirmed), [false, true, false, false, false]);
+
+// 加速灯、财报季灯：新启用时算新信号，平移时整串错开，不动另一盏
+const lights = {...clone(cfg), rules: [...clone(cfg.rules), {id: 'rev_accel', action: 'long', value: 4, days: 1, priority: 65}, {id: 'season', action: 'short', value: 1, days: 1, priority: 1}]};
+assert.deepEqual(newSignals(cfg, lights), ['rev_accel', 'season']);
+const lamps = {...toy, revisionAccel: ['a', 'b', 'c', 'd', 'e'], season: ['1', '2', '3', '4', '5']}, turned = shiftSignals(['season'], 1)(lamps, {start: '2021-01-04', end: '2021-01-07'});
+assert.deepEqual([turned.season, turned.revisionAccel], [['1', '5', '2', '3', '4'], lamps.revisionAccel]);
+const shorting = k => run(globalThis.CustomBacktest, lights, {}, undefined, shiftSignals(['season'], k));
+assert.notEqual(nav(shorting(0)), nav(shorting(100)));
 
 // Exeter-River（16 套平均）也能跑
 const river = {...clone(cfg), ensemble: {id: 'river-16', scale: 0.85}, end: '2021-12-31'};

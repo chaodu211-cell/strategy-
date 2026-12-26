@@ -2,19 +2,24 @@
 (function(root){
   'use strict';
   const num=n=>String(Number(Number(n).toFixed(2)));
+  const times=n=>`${n<-1e-9?'−':''}${num(Math.abs(n))}×`;   // 倍数，做空用负号
   const members=point=>point?.ensemble?.groups??[];
   function of(strategy){
-    const c=strategy.configSnapshot,name=strategy.name,e=c.ensemble,band=num(c.band*100),uses=id=>c.rules.some(r=>r.id===id&&r.action!=='ignore'),top=uses('gfsi_top'),accel=uses('rev_accel');
+    const c=strategy.configSnapshot,name=strategy.name,e=c.ensemble,band=num(c.band*100),uses=id=>c.rules.some(r=>r.id===id&&r.action!=='ignore'),top=uses('gfsi_top'),accel=uses('rev_accel'),season=uses('season');
     const date=(strategy.registeredAt||strategy.startDate).slice(0,10);
+    // 后来加的规则各在哪天登记；最后加的一条就是这个版本的登记日期。
+    const added=[top&&['GFSI 顶底规则','2026-12-25'],accel&&['加速灯','2026-12-26'],season&&['财报季灯',date]].filter(Boolean);
+    const when=added.map(([label,day],i)=>`${label}在 ${i===added.length-1?date:day}`).join('、')+' 登记',later=added.slice(top?1:0).map(([label])=>'、'+label).join('');
+    const revision=['何时',[accel?'加仓':'',season?'在空仓日做空':'','暂停熊市闸门'].filter(Boolean).join('、何时')].join('');
     if(!e)return {
       tag:'单套参数',
       card:'一套信号参数，直接按规则结果持仓。',
       lead:'一套信号参数，直接按规则结果持仓。跟踪持仓、调仓信号和历史净值。',
       description:`查看 ${name} 策略的目标持仓、调仓依据和历史回测。`,
-      signals:`最优拟合与 CCC 利差决定常态仓位和风控；GFSI 给出底和顶，VIX 期限结构给出抄底时点，盈利修正决定何时${accel?'加仓、何时':''}暂停熊市闸门。`,
+      signals:`最优拟合与 CCC 利差决定常态仓位和风控；GFSI 给出底和顶，VIX 期限结构给出抄底时点，盈利修正决定${revision}。`,
       scope:'',
       reasons:'按策略优先级解释',
-      forward:`以 2026-10-22 收盘净值为 1，按当前策略规则续算。虚线表示样本外回放；◇ 表示当日收盘调仓。${top?`GFSI 顶底规则在 ${accel?`2026-12-25、加速灯在 ${date}`:date} 登记，此前的走势当时已经看得到，不算独立检验。`:''}`,
+      forward:`以 2026-10-22 收盘净值为 1，按当前策略规则续算。虚线表示样本外回放；◇ 表示当日收盘调仓。${added.length?`${when}，此前的走势当时已经看得到，不算独立检验。`:''}`,
       history:'使用每日复权收盘行情，以持有 QQQ 为基准。',
       annotation:'',
       caveat:'策略参数和信号设计参考过历史数据，2007–16 年仅作为半样本外区间。历史回测不保证未来表现。',
@@ -27,16 +32,16 @@
       signals:`${name} 与 Exeter 读同一批上游数据，但用 16 套不同的门槛各判断一次，再把 16 个目标平均。`,
       scope:`下方读数和“已触发／未触发”按上游模型的现用门槛显示，也就是 Exeter 用的那一套。${name} 的 16 套门槛分布在它附近，所以某一套可能更早或更晚触发。${e.gfsi==='published'?'GFSI 的底和顶、':''}盈利修正、BB 利差、动量选品和策略规则对 16 套都一样。`,
       reasons:'按 16 套的分布解释',
-      forward:`以 2026-10-22 收盘净值为 1，与 Exeter 起点相同。虚线表示样本外回放；◇ 表示当日收盘调仓。${top?`16 套参数在 2026-12-22 抽取，GFSI 顶底规则在 ${accel?`2026-12-25、加速灯在 ${date}`:date} 登记`:`16 套参数在 ${date} 才抽取和登记`}，此前的走势当时已经看得到，不算独立检验。`,
+      forward:`以 2026-10-22 收盘净值为 1，与 Exeter 起点相同。虚线表示样本外回放；◇ 表示当日收盘调仓。${added.length?`16 套参数在 2026-12-22 抽取，${when}`:`16 套参数在 ${date} 才抽取和登记`}，此前的走势当时已经看得到，不算独立检验。`,
       history:`使用每日复权收盘行情，以持有 QQQ 为基准。每天分别计算 16 套目标，平均后乘 ${num(e.scale)}，再平衡带 ${band} 个百分点。`,
       annotation:`图中的模型信号按上游现用门槛标出；${name} 的 16 套门槛各不相同，实际触发日可能前后错开。`,
-      caveat:`16 套参数取自 Exeter 现用参数附近，在 ${top?'2026-12-22':date} 随机抽取后固定，没有按回测挑选。但策略规则${top?'、GFSI 顶底':''}${accel?'、加速灯':''}和参数中心都参考过历史数据，整段回测仍不是样本外结果。历史回测不保证未来表现。`,
+      caveat:`16 套参数取自 Exeter 现用参数附近，在 ${added.length?'2026-12-22':date} 随机抽取后固定，没有按回测挑选。但策略规则${top?'、GFSI 顶底':''}${later}和参数中心都参考过历史数据，整段回测仍不是样本外结果。历史回测不保证未来表现。`,
     };
   }
   // 最新目标里，状态以 prefix 开头的有几套。
   const count=(point,prefix)=>members(point).filter(g=>g.state.startsWith(prefix)).reduce((n,g)=>n+g.members.length,0);
-  const groupRows=ensemble=>ensemble.groups.map(g=>({count:g.members.length,exposure:num(g.exposure)+'×',state:g.state}));
-  const RULE={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_stress:'CCC 极端压力',ccc_above:'CCC 高于 200 日线',triangle:'vix反转',gfsi:'GFSI 抄底',gfsi_top:'GFSI 顶',rev_accel:'加速灯'};
+  const groupRows=ensemble=>ensemble.groups.map(g=>({count:g.members.length,exposure:times(g.exposure),state:g.state}));
+  const RULE={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_stress:'CCC 极端压力',ccc_above:'CCC 高于 200 日线',triangle:'vix反转',gfsi:'GFSI 抄底',gfsi_top:'GFSI 顶',rev_accel:'加速灯',season:'财报季灯'};
   const STATE_RULE=[[/^GFSI 顶/,'gfsi_top'],[/^GFSI/,'gfsi'],[/^vix反转/,'triangle'],[/^实心红点/,'red'],[/^空心红点/,'red_ad'],[/^实心蓝点/,'blue'],[/^黄点/,'yellow'],[/^CCC 见顶/,'ccc_top'],[/^信用压力/,'ccc_stress'],[/^利差高于/,'ccc_above'],[/^加速灯/,'rev_accel']];
   // 每套在一个目标里的依据。早先写入账本的点没有 members，只能从状态文字还原规则、闸门和封顶。
   function facts(e){
@@ -53,11 +58,20 @@
   const move=(a,b,unit='')=>Number.isFinite(a)&&Number.isFinite(b)?`${num(a)}${unit} → ${num(b)}${unit}`:'';
   const note=text=>text?`（${text}）`:'';
   const BOTTOM=['gfsi','triangle','blue'],FLAT=['red','red_ad','yellow','gfsi_top'];
+  // 财报季灯只把空仓换成做空：flat 记着原本让它空仓的那条规则（熊市闸门归零时为 null）。
+  const under=x=>x.rule==='season'?{...x,rule:x.flat??null,x:0}:x;
   // 改按哪条规则执行时，仓位是什么性质。
   const role=(a,b)=>b.rule===null?'恢复常态仓位':b.rule==='rev_accel'?'改按加速灯目标':FLAT.includes(b.rule)?'转为空仓':b.rule==='blue'?'转为蓝点分批建仓':BOTTOM.includes(b.rule)?'转为抄底仓位'
     :FLAT.includes(a.rule)?'由空仓恢复部分仓位':/^ccc/.test(a.rule??'')?(b.x>a.x?'减仓放宽':'减仓加重'):'转为减仓';
   // 一套从依据 a 变到依据 b 的直接原因：key 相同的归为同一件事。s、t 是两个信号日的共用读数。
   function why(a,b,s={},t={}){
+    const was=a.rule==='season',now=b.rule==='season';
+    if(was!==now){
+      const reading=t.season?`${t.season.month} 灯${t.season.on?'亮':'灭'}`:'';
+      if((now?a:b).x===0)return now?{key:'start:season',title:'财报季灯转灭',reading,act:'由空仓改为做空'}:{key:'end:season',title:'财报季灯转亮',reading,act:'平掉空头，回到空仓'};
+      const w=why(under(a),under(b),s,t);   // 先说是什么让它空仓（或不再空仓），再说灯
+      return {...w,act:now?'转为做空（财报季灯灭）':'平掉空头，'+w.act};
+    }
     const pct=move(s.percentile,t.percentile),stress=pct?`CCC 分位 ${pct}`:'',vol=Number.isFinite(s.vol)&&Number.isFinite(t.vol)?move(s.vol*100,t.vol*100,'%'):'';
     // 各套的均线长度不同：现用口径的读数与这套的判断不一致时，不列数字。
     const line=above=>Number.isFinite(t.spread)&&Number.isFinite(t.ma200)&&(t.spread>t.ma200)===above?`利差 ${num(t.spread)}%，200 日线 ${num(t.ma200)}%`:'';
@@ -100,7 +114,7 @@
     return {key:'other',title:`${b.rule===null?'常态':RULE[b.rule]}的目标调整`,act:'随之调整'};
   }
   // 目标没变的一套现在处于什么状态。
-  const keeps=b=>FLAT.includes(b.rule)?`因${RULE[b.rule]}空仓`:`${b.rule===null?'按常态持有':b.rule==='blue'?'按蓝点分批持有':b.rule==='rev_accel'?'按加速灯持有':BOTTOM.includes(b.rule)?'继续抄底':`因${RULE[b.rule]}减仓`}${b.cap?'但仍封顶':''} ${num(b.x)}×`;
+  const keeps=b=>b.rule==='season'?`按财报季灯做空 ${num(-b.x)}×`:FLAT.includes(b.rule)?`因${RULE[b.rule]}空仓`:`${b.rule===null?'按常态持有':b.rule==='blue'?'按蓝点分批持有':b.rule==='rev_accel'?'按加速灯持有':BOTTOM.includes(b.rule)?'继续抄底':`因${RULE[b.rule]}减仓`}${b.cap?'但仍封顶':''} ${num(b.x)}×`;
   // 两个目标之间发生了哪几件事，每件事影响几套、把平均值拉动多少；按影响从大到小排。
   function causes(before,after){
     if(!before||!after)return null;
@@ -124,14 +138,14 @@
       const cap=keys.find(k=>k.startsWith('cap:'));
       if(cap)return !capped?`目前 ${free} 套都不受封顶`:!free?`目前共 ${capped} 套封顶`
         :/off|release|lift/.test(cap)?`目前共 ${free} 套不受封顶，${capped} 套仍封顶`:`目前共 ${capped} 套封顶，${free} 套不受封顶`;
-      const [kind,rule]=keys[0].split(':'),k=total(b=>b.rule===rule);
+      const [kind,rule]=keys[0].split(':'),k=total(b=>b.rule===rule||(b.rule==='season'&&b.flat===rule));
       return kind==='start'?`目前共 ${k} 套`:kind==='end'&&k?`另有 ${k} 套未结束`:'';
     };
     const uniq=list=>[...new Set(list.filter(Boolean))].sort(),bySize=(p,q)=>Math.abs(q.effect)-Math.abs(p.effect)||q.count-p.count;
     const list=[...groups.values()].map(({title,again,items,effect})=>{
       const dates=uniq(items.map(x=>x.date)),readings=uniq(items.map(x=>x.reading));
       const parts=uniq(items.map(x=>x.act)).map(act=>{
-        const own=items.filter(x=>x.act===act),from=uniq(own.map(x=>num(x.from)+'×')),to=uniq(own.map(x=>num(x.to)+'×'));
+        const own=items.filter(x=>x.act===act),from=uniq(own.map(x=>times(x.from))),to=uniq(own.map(x=>times(x.to)));
         return {act,count:own.length,effect:own.reduce((k,x)=>k+x.delta,0),range:!again&&from.length===1&&to.length===1?`${from[0]} → ${to[0]}`:''};
       }).sort(bySize);
       return {title,again,effect,count:items.length,parts,fresh:/^(start|end|cap)/.test(items[0].key),still:items[0].key==='vol',attack:items.some(x=>x.attack),

@@ -21,19 +21,30 @@ export function validateRevisionZeroAsset(asset){
   if(!Array.isArray(asset.events)||events.length!==asset.events.length||events.some((date,i)=>date!==asset.events[i])){
     throw new Error('盈利修正资产的历史零点核对失败。');
   }
+  if(asset.season!==undefined)C.seasonRows(asset.season);
   return asset;
 }
 
 export function parseRevisionZero(html,commitSHA,source=rawSource(commitSHA)){
   const embedded=html.match(/^\s*const D\s*=\s*(\{[^\r\n]*\});\s*$/m);
   if(!embedded)throw new Error('盈利修正页面缺少 const D 周度数据。');
-  const {weekly:rows}=JSON.parse(embedded[1]);
+  const {weekly:rows,season}=JSON.parse(embedded[1]);
   if(!Array.isArray(rows)||!rows.length||rows.some(row=>!Array.isArray(row)||row.length<20)){
     throw new Error('盈利修正页面的周度数据格式无效。');
   }
   const weekly=rows.map(row=>[row[0],row[7],row[9],row[19]]);
   return validateRevisionZeroAsset({source,commitSHA,htmlSHA256:createHash('sha256').update(html).digest('hex'),
-    through:weekly.at(-1)[0],weekly,events:C.revisionZeroEvents(weekly)});
+    through:weekly.at(-1)[0],weekly,events:C.revisionZeroEvents(weekly),...(season?{season:{rows:season.rows}}:{})});
+}
+
+/** 财报季灯每个月一经公布就不再改：同一个月的亮灭和上次不同，说明上游数据或算法变了，要人工核对。 */
+function keepSeason(asset,previous){
+  if(!previous?.season)return asset;
+  if(!asset.season)return {...asset,season:previous.season};   // 旧版页面没有这一块，沿用上次的
+  const now=new Map(asset.season.rows.map(([month,on])=>[month,on]));
+  const changed=previous.season.rows.filter(([month,on])=>now.get(month)!==on).map(([month])=>month);
+  if(changed.length)throw new Error('财报季灯的历史读数发生变化：'+changed.slice(0,3).join('、')+'。');
+  return asset;
 }
 
 export async function refreshRevisionZero(fetchImpl,previous){
@@ -56,7 +67,7 @@ export async function refreshRevisionZero(fetchImpl,previous){
       throw new Error('盈利修正历史零点发生变化。');
     }
   }
-  return asset;
+  return keepSeason(asset,previous);
 }
 
 export function previousReportFriday(tradingDate){

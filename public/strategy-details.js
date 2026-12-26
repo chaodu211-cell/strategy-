@@ -88,10 +88,11 @@
     const method=C.MOMENTUM_METHODS[config.momentum?.method??C.DEFAULT_MOMENTUM_METHOD]?.label;
     const asset=config.asset==='momentum'?'QQQ / SOXX '+method:config.asset;
     const gate=config.bearGateEnabled?C.BEAR_GATE_METHODS[config.bearGateMethod??C.DEFAULT_BEAR_GATE_METHOD].label:'关闭';
-    const rules=C.RULES.flatMap(({id,label,state})=>{
+    const rules=C.RULES.flatMap(({id,label,state,flatOnly})=>{
       const rule=config.rules.find(r=>r.id===id);
       if(!rule||rule.action==='ignore')return [];
       const value=['flat','ignore'].includes(rule.action)?'':` ${rule.value}`;
+      if(flatOnly)return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)} · 灯灭且按其他规则空仓时</li>`];
       return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)}${rule.exitOnWarning?` · ${C.WARNING_EXIT_LABEL}`:state?' · 条件保持时':rule.days?` · ${rule.days} 个交易日`:''} · 优先级 ${rule.priority}</li>`];
     }).join('');
     return currentContent(s)+

@@ -119,6 +119,15 @@
       }else context.push(`熊市闸门${m!==null?`乘数 ${num(m)}`:''}：${/抄底|GFSI(?! 顶)|vix/.test(head||'')?'抄底仓位不受闸门影响':gate.includes('处于零点释放窗口')?'盈利修正零点后暂停，不限制':'未作用于本次目标'}。`);
     }
     const dd=find('回撤闸');if(dd){now=NaN;used.push(card('回撤闸',first(tidy(dd)),'当前生效'));}
+    const season=find('财报季灯');
+    if(season){
+      const short=/改为做空纳指 ([\d.]+)×/.exec(season)?.[1];
+      if(short){
+        now=-Number(short);
+        used.push(card(`财报季灯灭：做空 ${num(short)}×`,tidy(season),'已采用'));
+        nodes.push({label:'财报季灯',value:num(now)+'×'});
+      }else context.push(tidy(season));
+    }
     const cap=find('CCC压力位蓝点限制');
     if(cap){
       const on=/成立；/.test(cap)&&/已限制最终多头/.test(cap);
@@ -149,7 +158,7 @@
   function averaged(point){
     const {ensemble}=point,reasons=point.reasons||[],find=pre=>reasons.find(t=>t.startsWith(pre)),x=ensemble.scale*ensemble.mean;
     const used=root.StrategyCopy.groupRows(ensemble).map(r=>card(`${r.count} 套：目标 ${r.exposure}`,`${r.state}。`,`${r.count}/${ensemble.count}`)).join('');
-    const context=[find('选品方法')?.replace(/^选品方法 [^。]*。\s*/,'动量选品：'),find('熊市闸门'),find('盈利修正'),find('BB 利差'),find('目标不变，实际资金权重偏离')].filter(Boolean).map(tidy);
+    const context=[find('选品方法')?.replace(/^选品方法 [^。]*。\s*/,'动量选品：'),find('熊市闸门'),find('盈利修正'),find('财报季灯'),find('BB 利差'),find('目标不变，实际资金权重偏离')].filter(Boolean).map(tidy);
     return {nodes:[{label:`${ensemble.count} 套平均`,value:num(ensemble.mean)+'×'},{label:`乘仓位系数 ${num(ensemble.scale)}`,value:num(x)+'×'}],used,skipped:'',context,
       reason:`${ensemble.count} 套平均 ${num(ensemble.mean)}×，乘 ${num(ensemble.scale)} 后 ${num(x)}×`,target:x};
   }

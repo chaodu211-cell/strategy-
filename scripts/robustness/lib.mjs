@@ -216,7 +216,7 @@ const SWITCH_SIGNAL = {revisionZeroGateReleaseEnabled: 'rz', cccStressBbReleaseE
 export function newSignals(base, cand) {
   const on = (cfg, id) => { const r = rule(cfg, id); return !!r && r.action !== 'ignore'; };
   return [...[...MASK, ...Object.keys(EVENTS)].filter(id => on(cand, id) && !on(base, id)),
-    ...(on(cand, 'rev_accel') && !on(base, 'rev_accel') ? ['rev_accel'] : []),
+    ...['rev_accel', 'season'].filter(id => on(cand, id) && !on(base, id)),
     ...Object.keys(SWITCH_SIGNAL).filter(k => cand[k] === true && base[k] !== true).map(k => SWITCH_SIGNAL[k])];
 }
 // 在回测区间内把这些信号整体循环平移 shift 天，其余信号不动。
@@ -240,6 +240,7 @@ export function shiftSignals(keys, shift) {
     if (data.ensembleMembers) out.ensembleMembers = data.ensembleMembers.map(set);
     if (keys.includes('rz')) out.revisionZeroWindows = data.revisionZeroWindows.map((_, t) => data.revisionZeroWindows[from(t)]);
     if (keys.includes('rev_accel')) out.revisionAccel = data.revisionAccel.map((_, t) => data.revisionAccel[from(t)]);
+    if (keys.includes('season')) out.season = data.season.map((_, t) => data.season[from(t)]);
     if (keys.includes('bbFalling') || keys.includes('bbConfirmed')) out.bbReadings = data.bbReadings.map((x, t) => ({...x,
       ...(keys.includes('bbFalling') ? {falling: data.bbReadings[from(t)].falling} : {}), ...(keys.includes('bbConfirmed') ? {confirmed: data.bbReadings[from(t)].confirmed} : {})}));
     return out;

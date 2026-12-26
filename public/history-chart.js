@@ -73,7 +73,7 @@
     return {dates:[...daily.dates,...dates],nav:[...original.nav,...tail.nav],benchmark:[...daily.benchmark,...extension.benchmark],
       detail:{...detail,points:{...detail.points,...tail.points},trades:[...detail.trades,...tail.trades]},signalThrough:extension.signalThrough};
   }
-  const customRuleLabels={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',blue_soft:'空心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_bot:'CCC 见底预警',ccc_stress:'信用压力（分位≥95）',ccc_above:'利差高于200日线',triangle:'vix反转',gfsi:'GFSI',gfsi_top:'GFSI 顶',breadth:'宽度背离',rev_accel:'加速灯'};
+  const customRuleLabels={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',blue_soft:'空心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_bot:'CCC 见底预警',ccc_stress:'信用压力（分位≥95）',ccc_above:'利差高于200日线',triangle:'vix反转',gfsi:'GFSI',gfsi_top:'GFSI 顶',breadth:'宽度背离',rev_accel:'加速灯',season:'财报季灯'};
   function customReasons(detail, config) {
     // An averaged target already explains itself: the mean, the spread of members, then the shared readings.
     if(detail.ensemble)return (detail.reasons||[]).map(text=>text.replace(/-?\d+\.\d{3,}/g,v=>String(Number(Number(v).toFixed(2)))));
@@ -95,6 +95,7 @@
       const reading=original.match(/周报 [^，]*都大于 0/)?.[0];
       reasons.push(`${base}：${action}${window?`（${window[1]}起，${window[2]}日窗口）`:reading?`（${reading}）`:''}。`);
     }else reasons.push(base==='常态'?`常态配置：${detail.selection}，目标 ${x(detail.targetExposure)}。`:`生效规则：${base}。`);
+    if(detail.winningRule==='season')reasons.push(`财报季灯灭（${detail.season.month}）：空仓改为做空纳指 ${x(-detail.targetExposure)}。`);
     if(detail.bearGate?.revZeroOff)reasons.push(root.CustomBacktest.revisionZeroReason(detail.bearGate.revZeroRelease));
     if(partialGate)reasons.push(`熊市闸门（四类投票）：常态多头 × ${n(detail.bearGate.multiplier)}。`);
     const blueMode=rules.find(r=>r.id==='blue')?.asset??'inherit';
@@ -135,7 +136,8 @@
       const c=root.StrategyCopy.causes(previous.ensemble,detail.ensemble),num=root.StrategyCopy.num;
       return c?.asset||c?.list.length?[...(c.asset?[c.asset+'。']:[]),`16 套平均 ${num(c.before)}× → ${num(c.after)}×。`,...c.list.map(x=>root.StrategyCopy.causeText(x)+'。')]:[];
     }
-    const reasons=[],oldRule=previous.winningRule;
+    // 财报季灯做空的日子，winningRule 是灯，flatRule 是原本让它空仓的规则。
+    const reasons=[],wasShort=previous.winningRule==='season',isShort=detail.winningRule==='season',oldRule=wasShort?previous.flatRule:previous.winningRule;
     const oldRuleWasUsed=previous.creditStack?.selected||previous.state?.split(' · ')[0]===customRuleLabels[oldRule];
     if(oldRule&&oldRule!=='yellow'&&!detail.warningExit?.rules.includes(oldRule)&&oldRuleWasUsed&&detail.activeRules&&!detail.activeRules.includes(oldRule)){
       const label=customRuleLabels[oldRule]||oldRule;
@@ -146,6 +148,8 @@
       if(detail[key]&&detail[key]!==previous[key])reasons.push(`${label}信号于 ${detail[key]} 生效，一次性调整至抄底目标。`);
     }
     if(detail.revAccelSignalDate&&detail.revAccelSignalDate!==previous.revAccelSignalDate)reasons.push(`加速灯自 ${detail.revAccelSignalDate} 亮起，一次性调整至目标。`);
+    if(isShort&&!wasShort)reasons.push(previous.targetExposure===0?`财报季灯 ${detail.season.month} 转灭，空仓改为做空。`:`财报季灯 ${detail.season.month} 是灭的，空仓换成做空。`);
+    else if(wasShort&&!isShort)reasons.push(detail.targetExposure!==0?'不再空仓，平掉空头。':detail.season?`财报季灯 ${detail.season.month} 转亮，平掉空头。`:'财报季灯没有这个月的读数，平掉空头。');
     const oldLadder=previous.blueLadder,ladder=detail.blueLadder;
     if(oldLadder?.selected&&ladder?.selected&&oldLadder.target!==ladder.target&&oldLadder.count!==ladder.count){
       const blueRule=config.rules?.find(rule=>rule.id==='blue');
@@ -261,5 +265,5 @@
     html += `<p class="hover-note">${detail.rebalanced ? '当日收盘已按前一交易日信号再平衡。' : `未触发${band}个百分点再平衡带，权重可能随价格浮动。`}<br>回测模拟持仓，非账户实盘持仓。</p>`;
     return html;
   }
-  root.HistoryChart = Object.freeze({nearestIndex, mergeLandmarks, tooltipHTML,rangeIndices,summarize,rankDrawdowns,extendDailyHistory,customReasons,averagedChange});
+  root.HistoryChart = Object.freeze({nearestIndex, mergeLandmarks, tooltipHTML,rangeIndices,summarize,rankDrawdowns,extendDailyHistory,customReasons,customTransitions,averagedChange});
 })(window);
