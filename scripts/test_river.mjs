@@ -76,7 +76,7 @@ const a = run(plain, exeter), b = run({...plain, ensembleMembers: same}, {...exe
 assert.equal(a.history.length, b.history.length);
 a.history.forEach((p, i) => assert.ok(Math.abs(p.nav / b.history[i].nav - 1) < 1e-9, '16 套相同时应与单套逐日一致 ' + p.date));
 const full = C.run(source, {...river, end: source.meta.end}).metrics;
-assert.ok(full.cagr > .89 && full.cagr < .97 && full.mdd > -.36 && full.mdd < -.32, JSON.stringify(full));
+assert.ok(full.cagr > .94 && full.cagr < 1.02 && full.mdd > -.36 && full.mdd < -.32, JSON.stringify(full));
 // 不带 gfsi 标记的旧登记版仍用 16 套各自算的 GFSI 底，原样不变；去掉标记的新版则不同。
 {
   const old = (await read('tracking/registrations/custom-exeter-river-85.json')).configSnapshot, data = inputs(old), m = C.run(data, {...old, end: data.meta.end}).metrics;

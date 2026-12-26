@@ -133,6 +133,13 @@
         "priority": 94
       },
       {
+        "id": "breadth",
+        "action": "ignore",
+        "value": 1,
+        "days": 30,
+        "priority": 99
+      },
+      {
         "id": "gfsi_top",
         "action": "flat",
         "value": 0,
@@ -145,6 +152,13 @@
         "value": 4,
         "days": 1,
         "priority": 65
+      },
+      {
+        "id": "season",
+        "action": "short",
+        "value": 0.5,
+        "days": 1,
+        "priority": 1
       }
     ],
     "start": "2007-01-03",
@@ -158,23 +172,24 @@
     "Exeter-River 于 2026-12-22 登记，与 Exeter 并行跟踪。16 套参数在登记当天按已知历史抽取，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
     "Exeter-River 于 2026-12-22 改为仓位系数 0.85 重新登记（custom-exeter-river-85），原 0.75 版归档。16 套参数在登记当天按已知历史抽取，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
     "Exeter-River 于 2026-12-25 换用 GFSI 仓库发布的底和顶并重新登记（custom-exeter-river-gfsi），原版 custom-exeter-river-85 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
+    "Exeter-River 于 2026-12-26 加上加速灯并重新登记（custom-exeter-river-accel），原版 custom-exeter-river-gfsi 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
     "自定义策略按本文件登记。历史回放按当前参数重算，后续每日跟踪接续该净值，旧版本归档。",
-    "Exeter-River 于 2026-12-26 加上加速灯并重新登记（custom-exeter-river-accel），原版 custom-exeter-river-gfsi 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。"
+    "Exeter-River 于 2026-12-26 再加上财报季灯并重新登记（custom-exeter-river-season），原版 custom-exeter-river-accel 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。"
   ],
-  "customId": "custom-exeter-accel",
+  "customId": "custom-exeter-season",
   "customRegistration": {
-    "strategyId": "custom-exeter-accel",
-    "previousStrategyId": "custom-exeter-gfsi-top",
+    "strategyId": "custom-exeter-season",
+    "previousStrategyId": "custom-exeter-accel",
     "name": "Exeter",
     "startDate": "2026-12-26",
-    "registeredAt": "2026-12-26T08:14:40Z",
-    "configVersion": "25fe8fedc56368af2d892e53be1d44b35cbbdab8e7aaa29b9cbac2c7d8fdb038",
-    "sourceSettingsFile": "Exeter-加速灯设置.json",
-    "sourceSettingsSHA256": "7a3cd1397abff2e72306ca5fc24990eb79891493d6c10878c71e2a0c11b83cd3"
+    "registeredAt": "2026-12-26T18:33:29Z",
+    "configVersion": "fcbdf1c7bdb53c714903224e3953d76375126efa02c059edadbf653ed9e74884",
+    "sourceSettingsFile": "Exeter-财报季灯设置.json",
+    "sourceSettingsSHA256": "bb3704847e08b5eddb42fc4a9f4718f0907b0acb4aa9688220710112fbeaf326"
   },
   "parallel": [
     {
-      "id": "custom-exeter-river-accel",
+      "id": "custom-exeter-river-season",
       "custom": {
         "schemaVersion": 1,
         "name": "Exeter-River",
@@ -301,6 +316,13 @@
             "priority": 94
           },
           {
+            "id": "breadth",
+            "action": "ignore",
+            "value": 1,
+            "days": 30,
+            "priority": 99
+          },
+          {
             "id": "gfsi_top",
             "action": "flat",
             "value": 0,
@@ -313,6 +335,13 @@
             "value": 4,
             "days": 1,
             "priority": 65
+          },
+          {
+            "id": "season",
+            "action": "short",
+            "value": 0.5,
+            "days": 1,
+            "priority": 1
           }
         ],
         "start": "2007-01-03",
@@ -325,13 +354,13 @@
         }
       },
       "registration": {
-        "strategyId": "custom-exeter-river-accel",
-        "previousStrategyId": "custom-exeter-river-gfsi",
+        "strategyId": "custom-exeter-river-season",
+        "previousStrategyId": "custom-exeter-river-accel",
         "name": "Exeter-River",
         "startDate": "2026-12-26",
-        "registeredAt": "2026-12-26T08:14:41Z",
-        "configVersion": "f269164b2987474ad3f2972a0db18eafe75c9d4d3acc8a387d9e8745b26fc6a0",
-        "basedOn": "custom-exeter-accel"
+        "registeredAt": "2026-12-26T18:33:29Z",
+        "configVersion": "b0776b668e12eb269b9a184bd1d4b55866e83b5b8886bcbb21f897e5636c4ef6",
+        "basedOn": "custom-exeter-season"
       }
     }
   ]

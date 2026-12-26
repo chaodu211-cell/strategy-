@@ -2,8 +2,8 @@
 //   node scripts/register-river.mjs --at 2026-12-25T12:00:00Z [--dry-run]
 //
 // 配置 = Exeter 当前登记配置 + 16 套信号参数平均（public/river-sets.json）+ 仓位系数 0.85 + 再平衡带 10 个百分点；
-// GFSI 的底和顶 16 套都用 GFSI 仓库发布的（ensemble.gfsi），加速灯 16 套也看同一份周报。先登记 Exeter，再跑这个。
-// 替换 2026-12-25 登记的 custom-exeter-river-gfsi：旧版归档，净值点保留不动。
+// GFSI 的底和顶 16 套都用 GFSI 仓库发布的（ensemble.gfsi），加速灯和财报季灯 16 套也看同一份读数。先登记 Exeter，再跑这个。
+// 替换 2026-12-26 早些时候登记的 custom-exeter-river-accel：旧版归档，净值点保留不动。
 // 起点与 Exeter 相同：样本外检验以 2026-10-22 = 1 续算；账本从 Exeter 回放起点那天的回测持仓接续，
 // 之后每个已记录收盘都用 Exeter 当时的行情证据和信号日重放。登记以前的点全部标为回放。
 import {readFile, writeFile, mkdir, readdir, rename} from 'node:fs/promises';
@@ -16,7 +16,7 @@ import {validationHistory} from '../lib/validation-history.js';
 import {riverSets, validateRiverAsset} from './river-signals.mjs';
 import '../public/custom-backtest.js';
 
-const C = globalThis.CustomBacktest, ID = 'custom-exeter-river-accel', REPLACES = 'custom-exeter-river-gfsi', NAME = 'Exeter-River';
+const C = globalThis.CustomBacktest, ID = 'custom-exeter-river-season', REPLACES = 'custom-exeter-river-accel', NAME = 'Exeter-River';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = async p => JSON.parse(await readFile(resolve(root, p), 'utf8'));
 const save = async (p, text) => {const full = resolve(root, p); await mkdir(dirname(full), {recursive: true}); await writeFile(full + '.tmp', text); await rename(full + '.tmp', full);};
@@ -74,13 +74,13 @@ const signalDate = source.signalThrough ?? source.meta.end;
 const registered = queueTargets(state, {[ID]: targetAt(signalDate)}, at);
 registered.strategies.at(-1).pending.observedAt = at;
 
-next.notes = [...next.notes, 'Exeter-River 于 ' + at.slice(0, 10) + ' 加上加速灯并重新登记（' + ID + '），原版 ' + REPLACES + ' 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。'];
+next.notes = [...next.notes, 'Exeter-River 于 ' + at.slice(0, 10) + ' 再加上财报季灯并重新登记（' + ID + '），原版 ' + REPLACES + ' 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。'];
 registered.configHash = audit.nextConfigHash = configDigest(next);
 Object.assign(audit, {replay: strategy.replay, seed: {date: start, nav: seed.nav / base, holdings: seed.holdings, cash: seed.cash}, setsSHA256: river.setsSHA256,
   signalThrough: river.through, signalSources: river.sources, inputHash: panel.meta.inputHash,
   backtest: {range: backtest.range, metrics: backtest.metrics}, initialTarget: registered.strategies.at(-1).pending,
   gfsi: {sourceRevision: gfsi.sourceRevision, through: gfsi.through}, revisionZero: backtest.audit.revisionZero,
-  hindsight: '16 套参数在 2026-12-22 抽取，GFSI 顶底在 2026-12-25 选定，加速灯在 2026-12-26 选定，此前数据都已看过，登记以前的表现不是独立检验。'});
+  hindsight: '16 套参数在 2026-12-22 抽取，GFSI 顶底在 2026-12-25 选定，加速灯和财报季灯在 2026-12-26 选定，此前数据都已看过，登记以前的表现不是独立检验。'});
 
 const [daily, details] = await Promise.all(['public/history-daily.json', 'public/history-positions.json'].map(read));
 const seriesOf = id => validationHistory(daily, details, live.researchHistory, panel, live.customHistory, rates, live.vixTermRelease, registered.strategies.find(s => s.id === id), gfsi, bb, revision, breadth, river);
