@@ -237,7 +237,7 @@ function renderUpstream(){
     auxCard('model-revision',{tag:[light?.on?'加速灯亮':'',r.active?'闸门暂停中':''].filter(Boolean).join(' · ')||(r.watch?'下修加速':'未触发'),level:light?.on||r.active?'active':r.watch?'watch':'clear',
     value:Number.isFinite(r.x13)?`${sign(r.x13)}%`:'—',sub:`8 周二阶导 ${sign(r.a8)}% · 周报 ${r.date}`,
     facts:[light?`加速灯${light.on?`亮，自 ${light.since} 周报起`:`灭${light.last?`，上次亮到 ${light.last} 周报`:''}`}（纯修正与二阶导都大于 0 时亮）`:'',
-      quarter?`财报季灯 ${quarter.month} ${quarter.on?'亮':'灭'}${quarter.next.length?`；${quarter.next.map(m=>`${m.month.slice(5)} 月${m.on?'亮':'灭'}`).join('、')}`:''}（按最近四个财报月的涨跌推算下个月，低于长期平均为灭）`:'',
+      quarter?`财报季灯 ${quarter.month} ${quarter.on?'亮':'灭'}${quarter.next.length?`；${quarter.next.map(m=>`${Number(m.month.slice(5))} 月${m.on?'亮':'灭'}`).join('、')}`:''}（按最近四个财报月的涨跌推算当月收益，低于长期平均为灭）`:'',
       r.lastEvent?`最近零点 ${r.lastEvent}${r.active?`，熊市闸门暂停 ${r.windowDays} 个交易日内`:''}`:'尚无零点',
       '零点：13 周纯修正为负时，8 周二阶导由负转正（下修速度见顶）。'],
     usage:uses.length?`${name}：${uses.join('')}${cfg.ensemble?'对 16 套相同。':''}`:`${name}：未使用此信号。`});}

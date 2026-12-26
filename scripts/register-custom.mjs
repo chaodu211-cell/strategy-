@@ -72,9 +72,10 @@ if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))exportPanel.gfsiSignal
 if(C.usesBreadth(document.config)||C.usesBreadth(config.custom))exportPanel.breadthSignals=panel.breadthSignals=await read('public/breadth-signals.json');
 const bbConfig=C.usesBb(document.config)?document.config:config.custom;
 const bbOas=C.usesBb(bbConfig)?await read('public/bb-oas.json'):null;
-const usesRevision=C.usesRevisionZero(document.config)||C.usesRevisionAccel(document.config)||C.usesSeason(document.config);
-const revisionZero=usesRevision?await read('public/revision-zero.json').then(validateRevisionZeroAsset):null;
-const frozen=C.withRevisionInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),document.config,revisionZero);
+const readsRevision=c=>C.usesRevisionZero(c)||C.usesRevisionAccel(c)||C.usesSeason(c),usesRevision=readsRevision(document.config);
+const revisionZero=usesRevision||readsRevision(config.custom)?await read('public/revision-zero.json').then(validateRevisionZeroAsset):null;
+// 新旧两版用到的盈利修正信号可能不同（如把加速灯换掉），各按自己的配置准备输入。
+const frozenFor=c=>C.withRevisionInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),c,revisionZero),frozen=frozenFor(document.config);
 const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
 const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||['breadth','gfsi_top','rev_accel','season'].includes(rule.id))||suppliedRules.has(rule.id))};
@@ -96,7 +97,7 @@ if(gfsiKeys.some(key=>!isDeepStrictEqual(document.audit?.[key],backtest.audit[ke
   throw new Error('GFSI 信号记录已更新，请重新生成回测并下载设置。');
 }
 for(const key of ['cagr','mdd','mult','sharpe','turn_yr'])if(document.metrics?.[key]!==undefined&&Math.abs(backtest.metrics[key]-document.metrics[key])>1e-9)throw new Error('文件回测指标未复现 '+key);
-const previousCustom=C.validate({...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)},frozen);
+const previousCustom=C.validate({...config.custom,rules:config.custom.rules.map(r=>r.id==='blue'?{...r,onlyIfNotLower:r.onlyIfNotLower??false}:r.id==='ccc_top'?{...r,stackWithCredit:r.stackWithCredit??false}:r.id==='yellow'?{...r,unlock:{...r.unlock,blueEnabled:r.unlock?.blueEnabled??false}}:r)},frozenFor(config.custom));
 const result=registerCustomVersion(previous,config,custom,{id:args.id,startDate:args.start,registeredAt:args.at,sourceSettingsFile:basename(args.settings),sourceSettingsSHA256:createHash('sha256').update(source).digest('hex'),previousCustom});
 if(result.idempotent){console.log(JSON.stringify({idempotent:true,id:args.id}));process.exit(0);}
 if(exportPanel!==panel){
