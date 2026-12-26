@@ -73,7 +73,7 @@
     return {dates:[...daily.dates,...dates],nav:[...original.nav,...tail.nav],benchmark:[...daily.benchmark,...extension.benchmark],
       detail:{...detail,points:{...detail.points,...tail.points},trades:[...detail.trades,...tail.trades]},signalThrough:extension.signalThrough};
   }
-  const customRuleLabels={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',blue_soft:'空心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_bot:'CCC 见底预警',ccc_stress:'信用压力（分位≥95）',ccc_above:'利差高于200日线',triangle:'vix反转',gfsi:'GFSI',gfsi_top:'GFSI 顶',breadth:'宽度背离'};
+  const customRuleLabels={red:'实心红点',red_ad:'空心红点',blue:'实心蓝点',blue_soft:'空心蓝点',yellow:'黄点预警',ccc_top:'CCC 见顶预警',ccc_bot:'CCC 见底预警',ccc_stress:'信用压力（分位≥95）',ccc_above:'利差高于200日线',triangle:'vix反转',gfsi:'GFSI',gfsi_top:'GFSI 顶',breadth:'宽度背离',rev_accel:'加速灯'};
   function customReasons(detail, config) {
     // An averaged target already explains itself: the mean, the spread of members, then the shared readings.
     if(detail.ensemble)return (detail.reasons||[]).map(text=>text.replace(/-?\d+\.\d{3,}/g,v=>String(Number(Number(v).toFixed(2)))));
@@ -92,7 +92,8 @@
         :`常态敞口 × ${n(rule.value)}`;
       const action={flat:'清仓至BIL',long:`原多头目标 ${x(rule.value)}`,short:`做空目标 ${x(rule.value)}`,scale,blue_ladder:'分批建仓'}[rule.action]||'按当前配置';
       const original=source.find(r=>r.startsWith(base+'：'))||'',window=original.match(/信号日 (\d{4}-\d{2}-\d{2})，有效 (\d+) 个交易日/);
-      reasons.push(`${base}：${action}${window?`（${window[1]}起，${window[2]}日窗口）`:''}。`);
+      const reading=original.match(/周报 [^，]*都大于 0/)?.[0];
+      reasons.push(`${base}：${action}${window?`（${window[1]}起，${window[2]}日窗口）`:reading?`（${reading}）`:''}。`);
     }else reasons.push(base==='常态'?`常态配置：${detail.selection}，目标 ${x(detail.targetExposure)}。`:`生效规则：${base}。`);
     if(detail.bearGate?.revZeroOff)reasons.push(root.CustomBacktest.revisionZeroReason(detail.bearGate.revZeroRelease));
     if(partialGate)reasons.push(`熊市闸门（四类投票）：常态多头 × ${n(detail.bearGate.multiplier)}。`);
@@ -139,11 +140,12 @@
     if(oldRule&&oldRule!=='yellow'&&!detail.warningExit?.rules.includes(oldRule)&&oldRuleWasUsed&&detail.activeRules&&!detail.activeRules.includes(oldRule)){
       const label=customRuleLabels[oldRule]||oldRule;
       const window=oldRule==='blue'&&config.rules?.find(rule=>rule.id===oldRule)?.action==='blue_ladder'?'40 日滚动窗口':'有效期';
-      reasons.push(oldRule==='ccc_stress'||oldRule==='ccc_above'?`${label}条件退出。`:`${label}的${window}结束。`);
+      reasons.push(oldRule==='rev_accel'?'加速灯熄灭，一次性调回。':oldRule==='ccc_stress'||oldRule==='ccc_above'?`${label}条件退出。`:`${label}的${window}结束。`);
     }
     for(const [key,label] of [['vixReversalSignalDate','vix反转'],['gfsiSignalDate','GFSI']]){
       if(detail[key]&&detail[key]!==previous[key])reasons.push(`${label}信号于 ${detail[key]} 生效，一次性调整至抄底目标。`);
     }
+    if(detail.revAccelSignalDate&&detail.revAccelSignalDate!==previous.revAccelSignalDate)reasons.push(`加速灯自 ${detail.revAccelSignalDate} 亮起，一次性调整至目标。`);
     const oldLadder=previous.blueLadder,ladder=detail.blueLadder;
     if(oldLadder?.selected&&ladder?.selected&&oldLadder.target!==ladder.target&&oldLadder.count!==ladder.count){
       const blueRule=config.rules?.find(rule=>rule.id==='blue');

@@ -12,7 +12,7 @@ import {extendDgs30} from './dgs30.mjs';
 import {refreshBbOas,validateBbAsset} from './bb-oas.mjs';
 import {previousReportFriday,refreshRevisionZero,validateRevisionZeroAsset} from './revision-zero.mjs';
 import {extendResearchHistory,portfolioTarget} from '../lib/research-history.js';
-import {customHistory,customMarketInput,customSignalInput,registeredBbInputs,validationHistory,withObserved} from '../lib/validation-history.js';
+import {customHistory,customMarketInput,customSignalInput,registeredBbInputs,registeredRevisionInputs,validationHistory,withObserved} from '../lib/validation-history.js';
 import {riverSets,refreshRiver,saveRiver,validateRiverAsset,provisionalRiver} from './river-signals.mjs';
 import {provisionalRows,holdBb,outageTarget,outageAction,outages,extendAsset,mustHalve} from '../lib/provisional.js';
 import '../public/custom-backtest.js';
@@ -76,19 +76,23 @@ function registeredTarget(settings,panel,rows,river,warn){
   if(C.usesBreadth(registered)&&!C.hasBreadthCoverage(panel.breadthSignals,panel.meta.end))return defer('宽度背离信号尚未覆盖最新信号日');
   const source=holdBb(registeredBbInputs(panel,registered,rows,prior?.customHistory,bbOas,{deferOnMissingCoverage:true}),rows);
   if(!source)return defer('BB 利差未覆盖最新 CCC 源观测日');
-  if(C.usesRevisionZero(registered)){
-    const friday=previousReportFriday(panel.meta.end);
-    if(friday>(revisionZero?.through??''))warn('盈利修正周报未更新到 '+friday);
-    if(!revisionZero)registered.revisionZeroGateReleaseEnabled=false;
+  const accel=C.usesRevisionAccel(registered);
+  if(C.usesRevisionZero(registered)||accel){
+    const friday=previousReportFriday(panel.meta.end),through=revisionZero?.through;
+    if(friday>(through??'')){
+      const weeks=(Date.parse(friday)-Date.parse(through))/6048e5;
+      warn('盈利修正周报未更新到 '+friday+(!accel?'':weeks<=C.REVISION_ACCEL_CARRY?`，加速灯沿用 ${through} 的读数`:'，加速灯按熄灭处理'));
+    }
   }
-  let inputs=C.withRevisionZeroInputs(source,registered,revisionZero),last=panel.dates.length-1;
+  const revised=registeredRevisionInputs(source,registered,revisionZero);
+  let inputs=revised.inputs,last=panel.dates.length-1;
   if(C.usesEnsemble(registered)){
     // Calculate through the last day all 16 sets cover; an unchanged signal date queues nothing.
     if(!C.hasEnsembleCoverage(river,base.meta.backtestEnd))return defer('16 套信号缺失');
     last=panel.dates.findLastIndex(d=>d<=river.through);
     inputs=C.withEnsembleInputs({...inputs,signalThrough:panel.dates[last]},registered,river);
   }
-  const custom=C.validate({...registered,end:panel.meta.end},inputs);
+  const custom=C.validate({...revised.settings,end:panel.meta.end},inputs);
   return C.publishedTarget(inputs,last,C.targetSeries(inputs,custom,last,true).at(-1),hash(settings));
 }
 // 每项数据覆盖到哪个信号日。本次没读到的来源沿用上次记录的日期。
@@ -209,7 +213,7 @@ try{
   if(anyUses(C.usesGfsi))evidence.gfsiSignals=gfsiSignals;
   if(anyUses(C.usesBreadth))evidence.breadthSignals=breadthSignals;
   if(anyUses(C.usesBb))evidence.bbOas={commitSHA:bbOas?.commitSHA,csvSHA256:bbOas?.csvSHA256,through:bbOas?.through};
-  if(anyUses(C.usesRevisionZero)&&revisionZero){
+  if(anyUses(c=>C.usesRevisionZero(c)||C.usesRevisionAccel(c))&&revisionZero){
     const {commitSHA,htmlSHA256,through}=revisionZero;
     evidence.revisionZero={commitSHA,htmlSHA256,through};
   }

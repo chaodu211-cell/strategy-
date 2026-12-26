@@ -11,6 +11,7 @@ import './test_bear_ensemble.mjs';
 import './test_vix_reversal.mjs';
 import './test_gfsi.mjs';
 import './test_revision_zero.mjs';
+import './test_revision_accel.mjs';
 import './test_warning_exit.mjs';
 import './test_drawdown_gate.mjs';
 import './test_ccc_stress_blue_limit.mjs';

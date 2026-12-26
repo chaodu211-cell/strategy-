@@ -35,7 +35,7 @@ async function replayPrevious(old,current,targets,carry){
       replay=queueTargets(replay,{[current.id]:target},seen);
       // Bottom signals that fired before the carried close were already acted on by the earlier version.
       const strategy=replay.strategies[0];
-      for(const key of ['vixReversalSignalDate','gfsiSignalDate'])if(target[key]&&target[key]<=carry.lastDate)strategy.applied={...strategy.applied,[key]:target[key]};
+      for(const key of ['vixReversalSignalDate','gfsiSignalDate','revAccelSignalDate'])if(target[key]&&target[key]<=carry.lastDate)strategy.applied={...strategy.applied,[key]:target[key]};
     }
   }
   for(const p of old.points){
@@ -72,11 +72,12 @@ if(C.usesGfsi(document.config)||C.usesGfsi(config.custom))exportPanel.gfsiSignal
 if(C.usesBreadth(document.config)||C.usesBreadth(config.custom))exportPanel.breadthSignals=panel.breadthSignals=await read('public/breadth-signals.json');
 const bbConfig=C.usesBb(document.config)?document.config:config.custom;
 const bbOas=C.usesBb(bbConfig)?await read('public/bb-oas.json'):null;
-const revisionZero=C.usesRevisionZero(document.config)?await read('public/revision-zero.json').then(validateRevisionZeroAsset):null;
-const frozen=C.withRevisionZeroInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),document.config,revisionZero);
+const usesRevision=C.usesRevisionZero(document.config)||C.usesRevisionAccel(document.config);
+const revisionZero=usesRevision?await read('public/revision-zero.json').then(validateRevisionZeroAsset):null;
+const frozen=C.withRevisionInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),document.config,revisionZero);
 const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
-const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||rule.id==='breadth'||rule.id==='gfsi_top')||suppliedRules.has(rule.id))};
+const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||['breadth','gfsi_top','rev_accel'].includes(rule.id))||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
 // Legacy exports omitted these false switches. Preserve their version digest on re-import.
 for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled','revisionZeroGateReleaseEnabled','gfsiAboveCapEnabled','blueCappedCompareEnabled']){
@@ -101,7 +102,7 @@ if(result.idempotent){console.log(JSON.stringify({idempotent:true,id:args.id}));
 if(exportPanel!==panel){
   // Verify the exported metrics on their original panel, then use today's
   // frozen inputs for the registered strategy's backtest and starting target.
-  const current=C.withRevisionZeroInputs(C.withBbInputs(panel,custom,bbOas),custom,revisionZero);
+  const current=C.withRevisionInputs(C.withBbInputs(panel,custom,bbOas),custom,revisionZero);
   const {range,metrics}=C.run(current,custom);
   result.audit.currentBacktest={inputHash:panel.meta.inputHash,range,metrics};
 }
@@ -119,7 +120,7 @@ if(C.usesTriangle(custom)){
   if(C.hasTriangleCoverage(live.vixTermRelease,panel.meta.end))panel.vixTermRelease=live.vixTermRelease;
 }
 const extended=registeredBbInputs(panel,custom,extra,C.usesBb(custom)?(await read('public/daily-live.json')).customHistory:null,bbOas);
-const inputs=C.withRevisionZeroInputs(extended,custom,revisionZero);
+const inputs=C.withRevisionInputs(extended,custom,revisionZero);
 const resolved=C.validate({...custom,end:panel.meta.end},inputs),memory=C.RULES.map(()=>-1e9);
 const old=previous.strategies.find(s=>s.id===(config.customId||'custom-momentum'));
 const carry=args['carry-from']?previous.strategies.find(s=>s.id===args['carry-from']):null;
@@ -144,7 +145,7 @@ if(args['replay-previous']==='true'){
 }
 result.state=queueTargets(result.state,{[args.id]:latest},args.at);
 for(const key of gfsiKeys)result.audit[key]=backtest.audit[key];
-if(C.usesRevisionZero(custom))result.audit.revisionZero=backtest.audit.revisionZero;
+if(usesRevision)result.audit.revisionZero=backtest.audit.revisionZero;
 result.audit.inputHash=document.inputHash;result.audit.backtestMetricsVerified=true;result.audit.initialTarget=result.state.strategies.find(s=>s.id===args.id).pending;
 await mkdir('tracking/registrations',{recursive:true});await save('tracking/registrations/'+args.id+'.json',result.audit);await save('tracking/config.json',result.config);await save('tracking/state.json',result.state);await save('public/forward.json',publicLedger(result.state,result.state.lastCheck));
 console.log(JSON.stringify({id:args.id,name:custom.name,startDate:args.start,registeredAt:args.at,configVersion:configDigest(custom),previousPointsPreserved:result.audit.previousPointsCount,initialSignal:result.audit.initialTarget.signalDate,initialWeights:result.audit.initialTarget.weights,backtestMetricsVerified:true}));

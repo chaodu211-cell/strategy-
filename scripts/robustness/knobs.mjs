@@ -49,6 +49,7 @@ export const KNOBS = [
   E(['rz'], '盈利修正零点天数', {int: true}),
   E(['ens'], '熊市闸门窗口缩放'),
   R('gfsi_top', ['days'], 'GFSI顶天数', {int: true, min: 1, late: true}),
+  R('rev_accel', ['value'], '加速灯倍数', {late: true}),
 ];
 
 // 把一组取值写进设置与引擎常数。values: {knobId: value}

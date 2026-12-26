@@ -230,12 +230,15 @@ function renderUpstream(){
     facts:[v.blueDate?`对应实心蓝点 ${v.blueDate}，等待 ${v.wait} 日后期限结构恢复`:'',`历史共 ${v.count} 次；此前 ${(v.recent||[]).slice(1).map(r=>r.date).join('、')||'—'}`],
     usage:ruleUse('triangle','触发','vix反转')});
   const r=up.revision;
-  if(r){const sign=n=>Number.isFinite(n)?(n>0?'+':'')+fmt(n,2):'—';
-    auxCard('model-revision',{tag:r.active?'闸门暂停中':r.watch?'下修加速':'未触发',level:r.active?'active':r.watch?'watch':'clear',
-    value:Number.isFinite(r.x13)?`${sign(r.x13)}%`:'—',sub:`修正加速度 ${sign(r.a8)} · 周报 ${r.date}`,
-    facts:[r.lastEvent?`最近零点 ${r.lastEvent}${r.active?`，熊市闸门暂停 ${r.windowDays} 个交易日内`:''}`:'尚无零点',
-      '零点：13 周纯修正为负时，修正加速度由负转正（下修速度见顶）。'],
-    usage:cfg?.revisionZeroGateReleaseEnabled&&cfg?.bearGateEnabled?`${name}：零点后暂停熊市闸门 ${r.windowDays} 个交易日${cfg.ensemble?'，对 16 套相同':''}。`:`${name}：未使用此信号。`});}
+  if(r){const sign=n=>Number.isFinite(n)?(n>0?'+':'')+fmt(n,2):'—',light=r.accel;
+    const accel=registeredRule('rev_accel'),uses=[accel&&accel.action==='long'?`加速灯亮时，常态 ${x2(cfg.baseExposure)} 提高到 ${x2(accel.value)}（优先级 ${accel.priority}，熊市闸门照常缩减），熄灯后调回。`:'',
+      cfg?.revisionZeroGateReleaseEnabled&&cfg?.bearGateEnabled?`零点后暂停熊市闸门 ${r.windowDays} 个交易日。`:''].filter(Boolean);
+    auxCard('model-revision',{tag:[light?.on?'加速灯亮':'',r.active?'闸门暂停中':''].filter(Boolean).join(' · ')||(r.watch?'下修加速':'未触发'),level:light?.on||r.active?'active':r.watch?'watch':'clear',
+    value:Number.isFinite(r.x13)?`${sign(r.x13)}%`:'—',sub:`8 周二阶导 ${sign(r.a8)}% · 周报 ${r.date}`,
+    facts:[light?`加速灯${light.on?`亮，自 ${light.since} 周报起`:`灭${light.last?`，上次亮到 ${light.last} 周报`:''}`}（纯修正与二阶导都大于 0 时亮）`:'',
+      r.lastEvent?`最近零点 ${r.lastEvent}${r.active?`，熊市闸门暂停 ${r.windowDays} 个交易日内`:''}`:'尚无零点',
+      '零点：13 周纯修正为负时，8 周二阶导由负转正（下修速度见顶）。'],
+    usage:uses.length?`${name}：${uses.join('')}${cfg.ensemble?'对 16 套相同。':''}`:`${name}：未使用此信号。`});}
   $('#aux-models').hidden=!(g||v||r);
 }
 
@@ -258,9 +261,9 @@ function renderAllocation(){
 function renderAllocationDetails(current) {
   $('#allocation-title').textContent = current.name;
   $('#allocation-date').textContent = `信号日 ${current.signalDate || DATA.meta.signalDate} · ${current.liveStatus==='blocked'?'保留最后完整结果':'次日收盘成交'}`;
-  const capped=current.allocationBreakdown?.steps?.some(x=>x.kind==='volatilityCap'),bottom=current.allocationBreakdown?.steps?.[0]?.kind==='target'&&current.allocationBreakdown.steps[0].value>current.baseExposure;
+  const first=current.allocationBreakdown?.steps?.[0],capped=current.allocationBreakdown?.steps?.some(x=>x.kind==='volatilityCap'),bottom=first?.kind==='target'&&first.value>current.baseExposure;
   if(current.ensemble){$('#position-status').textContent=`16 套平均 × ${StrategyCopy.num(current.ensemble.scale)}${current.provisional?.halved?' · 断更减半':''}`;$('#position-status').className='tag '+(current.exposure<current.baseExposure?'amber':'green');}
-  else if(current.configSnapshot&&(capped||bottom)){$('#position-status').textContent=(bottom?'抄底':'常态')+(capped?' · 压力封顶':'');$('#position-status').className='tag '+(capped?'amber':'green');}
+  else if(current.configSnapshot&&(capped||bottom)){$('#position-status').textContent=(!bottom?'常态':first.label==='加速灯'?'加速灯亮':'抄底')+(capped?' · 压力封顶':'');$('#position-status').className='tag '+(capped?'amber':'green');}
   else $('#position-status').textContent = current.exposure === 0 ? '风控 · 防守' : current.exposure < 0 ? '风控 · 反向' : current.exposure < current.baseExposure ? '风控 · 减仓' : '常态持有';
   if(!current.ensemble&&!(current.configSnapshot&&(capped||bottom)))$('#position-status').className = 'tag '+(current.exposure===0?'amber':'green');
   $('#exposure-value').textContent = `${fmt(current.exposure,2)}×`;
@@ -352,13 +355,13 @@ function ensembleReasons(s){
   if(moved){
     html+=`<p class="reason-group-title">下一次收盘的目标变化（信号日 ${escapeHTML(s.signalDate)}，对比上次调仓的 ${escapeHTML(s.traded.signalDate)}）</p>`;
     html+=moved.list.length?`<p>16 套平均 <b>${x2(moved.before)} → ${x2(moved.after)}</b></p><ol class="px-causes${moved.list.length===1?' single':''}">${moved.list.map(c=>`<li>${escapeHTML(StrategyCopy.causeText(c))}。</li>`).join('')}</ol>`:'<p>16 套的目标都没有变。</p>';
-    html+=`<p class="px-meta">${escapeHTML(moved.rest)}${StrategyCopy.SETS}这是目标，还没有成交；收盘时偏离超过再平衡带 ${StrategyCopy.num((s.configSnapshot?.band??.05)*100)} 个百分点，或有新的抄底信号，才会调仓。</p>`;
+    html+=`<p class="px-meta">${escapeHTML(moved.rest)}${StrategyCopy.SETS}这是目标，还没有成交；收盘时偏离超过再平衡带 ${StrategyCopy.num((s.configSnapshot?.band??.05)*100)} 个百分点，或有新的抄底信号${registeredRule('rev_accel')?.action==='long'?'、加速灯亮灭':''}，才会调仓。</p>`;
   }
   html+=`<p class="reason-group-title">${count} 套各自的结果</p>`;
   html+=rows.map(r=>reasonCard(`${r.count} 套 ${r.exposure}`,`占 ${r.count}/${count}`,`${r.state}。`,r.exposure==='0×'?'muted':'active')).join('');
   const context=[];
   const momentum=find('选品方法');if(momentum)context.push(tidyNumbers(momentum.replace(/^选品方法 /,'动量选品（').replace(/。 /,'）：').replace(/\s+/g,' ')));
-  for(const prefix of ['熊市闸门','盈利修正'])if(find(prefix))context.push(tidyNumbers(find(prefix)));
+  for(const prefix of ['加速灯','熊市闸门','盈利修正'])if(find(prefix))context.push(tidyNumbers(find(prefix)));
   const bb=find('BB 利差');if(bb)context.push(tidyNumbers(bb));
   if(context.length){html+='<p class="reason-group-title">对各套都一样的部分</p>';html+=reasonCard('选品、闸门与 BB 读数','',context.join(' '),'muted');}
   html+=`<details class="all-rules"><summary>查看完整持仓依据（${reasons.length} 条） <span>＋</span></summary><div>${reasons.map(t=>`<p>${escapeHTML(t)}</p>`).join('')}</div></details>`;

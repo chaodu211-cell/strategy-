@@ -88,14 +88,14 @@
     const method=C.MOMENTUM_METHODS[config.momentum?.method??C.DEFAULT_MOMENTUM_METHOD]?.label;
     const asset=config.asset==='momentum'?'QQQ / SOXX '+method:config.asset;
     const gate=config.bearGateEnabled?C.BEAR_GATE_METHODS[config.bearGateMethod??C.DEFAULT_BEAR_GATE_METHOD].label:'关闭';
-    const rules=C.RULES.flatMap(({id,label})=>{
+    const rules=C.RULES.flatMap(({id,label,state})=>{
       const rule=config.rules.find(r=>r.id===id);
       if(!rule||rule.action==='ignore')return [];
       const value=['flat','ignore'].includes(rule.action)?'':` ${rule.value}`;
-      return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)}${rule.exitOnWarning?` · ${C.WARNING_EXIT_LABEL}`:rule.days?` · ${rule.days} 个交易日`:''} · 优先级 ${rule.priority}</li>`];
+      return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)}${rule.exitOnWarning?` · ${C.WARNING_EXIT_LABEL}`:state?' · 条件保持时':rule.days?` · ${rule.days} 个交易日`:''} · 优先级 ${rule.priority}</li>`];
     }).join('');
     return currentContent(s)+
-      (config.ensemble?`<section class="strategy-detail-section"><h3>16 套参数怎样合成一个仓位</h3><ol class="strategy-priority"><li>策略规则只有一份，就是下面的登记规则。16 套的区别只在${config.ensemble.gfsi==='published'?'红点、蓝点、黄点和 CCC 利差的 17 个信号门槛；GFSI 的底和顶，16 套用同一份':'红点、蓝点、黄点、CCC 利差和 GFSI 的 23 个信号门槛'}。</li><li>每个信号日，16 套各自算出一个目标仓位，然后等权平均。单独一套触发或不触发，只影响总仓位的 1/16。</li><li>平均值乘 ${num(config.ensemble.scale)}，其余放 BIL。</li><li>和实际持仓相差超过 ${pct(config.band).replace('%','')} 个百分点才调仓。任何一套新进入 GFSI 或 vix反转抄底时，次日收盘直接调到目标。</li></ol><div data-river-sets><p class="strategy-loading" role="status">正在读取 16 套参数…</p></div></section>`:'')+
+      (config.ensemble?`<section class="strategy-detail-section"><h3>16 套参数怎样合成一个仓位</h3><ol class="strategy-priority"><li>策略规则只有一份，就是下面的登记规则。16 套的区别只在${config.ensemble.gfsi==='published'?'红点、蓝点、黄点和 CCC 利差的 17 个信号门槛；GFSI 的底和顶，16 套用同一份':'红点、蓝点、黄点、CCC 利差和 GFSI 的 23 个信号门槛'}。</li><li>每个信号日，16 套各自算出一个目标仓位，然后等权平均。单独一套触发或不触发，只影响总仓位的 1/16。</li><li>平均值乘 ${num(config.ensemble.scale)}，其余放 BIL。</li><li>和实际持仓相差超过 ${pct(config.band).replace('%','')} 个百分点才调仓。任何一套新进入 GFSI 或 vix反转抄底${C.usesRevisionAccel(config)?'、开始或不再按加速灯持有':''}时，次日收盘直接调到目标。</li></ol><div data-river-sets><p class="strategy-loading" role="status">正在读取 16 套参数…</p></div></section>`:'')+
       `<section class="strategy-detail-section"><h3>当前依据</h3><ul class="strategy-active-rules">${s.reasons.map(r=>`<li>${esc(r.detail)}</li>`).join('')}</ul></section><section class="strategy-detail-section"><h3>登记规则</h3><p>常态 ${esc(asset)} · ${config.baseExposure} 倍 · 再平衡带 ${pct(config.band)} · 熊市闸门 ${esc(gate)}</p><ul class="strategy-active-rules">${rules}</ul></section>`;
   }
   // 各信号门槛：Exeter 现用值与 16 套的范围。GFSI 用发布的信号时，它的 6 个门槛不起作用，不列。

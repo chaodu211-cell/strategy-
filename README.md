@@ -53,6 +53,26 @@
 
 规则是看过全部历史之后选的，前后试过 18 版，都记在 [检验记录](docs/robustness-log.md)。登记以前的净值都是回放，真正的样本外从登记后的首个收盘算起。
 
+## 加速灯（2026-12-26 起用于 Exeter 和 Exeter-River）
+
+「自定义策略」新增一行「加速灯」，默认不响应。读数来自 [earnings-revision](https://github.com/chaodu211-cell/earnings-revision) 每周五的标普 500 盈利修正，和零点用同一份 `public/revision-zero.json`。
+
+- **亮灯**：13 周纯修正和 8 周二阶导都大于 0，也就是分析师在上调盈利，而且上调在加快。周报日之后的第一个交易日算起，再下一个收盘成交。
+- **亮灯期间**：常态 3 倍提到 4 倍，优先级 65，只排在 CCC 见顶前面。红、蓝、黄点，GFSI 顶底，vix反转，CCC 压力和 CCC 高于线都比它优先；熊市闸门照常缩减。
+- **亮灯和熄灯**都直接调到目标，不看再平衡带。否则熄灯后仓位可能在 3.7 倍左右停几周。
+- **周报停更**：沿用最后一期，最多 5 周，之后按熄灯处理。
+
+| 2007-01-03 至 2026-10-22 | 年化 | 最大回撤 | 夏普 |
+|---|---:|---:|---:|
+| Exeter 不带灯（`custom-exeter-gfsi-top`） | 113.7% | −37.4% | 1.852 |
+| Exeter 带灯（`custom-exeter-accel`） | 123.8% | −39.7% | 1.871 |
+| Exeter-River 不带灯（`custom-exeter-river-gfsi`） | 86.3% | −29.9% | 1.794 |
+| Exeter-River 带灯（`custom-exeter-river-accel`） | 94.1% | −34.2% | 1.813 |
+
+**这盏灯没过六条标准，是破例用的。** 用户决定用它时，看到的是周报数据订正前的结果（126.5% / −35.0% / 1.907，只有第 3 条没过）；订正后变差，第 1、3、4、6 条都没过。收益变高，回撤也变深：风险拉平以后，年化中位数反而低 2.3 个百分点；真实日期只比 92% 的随机日期好，不到要求的 95%。它又是从约 2,000 种写法里挑出来的，实际证据比这些数字还弱。提到 3.5 倍而不是 4 倍会稳一些（120.3% / −37.4% / 1.875，只有第 3 条没过）。明细见 [检验记录](docs/robustness-log.md)。
+
+同一天，盈利修正改用 FactSet 周报图里精确到分的 EPS，2016-12 起的读数都订正过，零点从 18 个变成 14 个。不带灯的 Exeter 年化只差 0.01 个百分点。
+
 ## 宽度背离（可选规则，2026-12-18）
 
 「自定义策略」新增「宽度背离」一行，默认不响应。信号来自 [最优拟合](https://github.com/chaodu211-cell/best-weights) 2026-12-18 加入的宽度背离：纳指（QQQ）收盘在一年高点 2% 以内、宽度背离分 ≥ 80 连续 3 个交易日即亮灯。每个亮灯日都从当天重新起算所填的持续交易日；可选清仓、指定敞口或常态敞口 × 乘数，按优先级与其他规则竞争。注意引擎每天只采用优先级最高的一条：若设成乘数且优先级高于 CCC 压力等更严的防守规则，反而会抬高敞口，建议用清仓或给较低优先级。
@@ -73,18 +93,18 @@
 
 `tracking/state.json` 为连续账本与状态机；`tracking/evidence/` 留存每次成功计算的输入和源版本；`public/forward.json` 为页面曲线；`public/update-status.json` 为最近尝试状态。每个新点记录输入 SHA-256。原策略的历史研究以 2026-10-22 为衔接点，日更回测与每日跟踪按各自的信号时点计算。
 
-## Exeter-River（2026-12-22 登记，2026-12-25 换用 GFSI 顶底）
+## Exeter-River（2026-12-22 登记，2026-12-25 换用 GFSI 顶底，2026-12-26 加入加速灯）
 
 Exeter 的稳健版，与 Exeter 并行跟踪，Exeter 本身不变。研究依据见 `docs/robustness-2026-12/optimize.md`。
 
-- **规则**：沿用 Exeter 登记配置。16 套信号参数（`public/river-sets.json`，23 个门槛，其中 GFSI 的 6 个从 2026-12-25 起不再起作用）各算一个目标，等权平均后乘 0.85，其余持有 BIL；最高 3.4 倍，即 TQQQ 113%，超过 100% 的部分融资。再平衡带 10 个百分点；任何一套新进入 GFSI 或 vix反转抄底时，次一收盘直接调到目标。
+- **规则**：沿用 Exeter 登记配置。16 套信号参数（`public/river-sets.json`，23 个门槛，其中 GFSI 的 6 个从 2026-12-25 起不再起作用）各算一个目标，等权平均后乘 0.85，其余持有 BIL；最高 3.4 倍，即 TQQQ 113%，超过 100% 的部分融资。再平衡带 10 个百分点；任何一套新进入 GFSI 或 vix反转抄底、开始或不再按加速灯持有时，次一收盘直接调到目标。
 - **信号**：`lib/river-signals.js` 用上游已发布的数据重算 16 套红、蓝、黄点、CCC、GFSI 和 vix反转。结果存 `public/river-signals.json`，日更只在末尾追加，已写入的日子不再改。VIX 期货价差（S41）先读 best-weights 的历史文件，之后按同一口径取 Cboe 官方结算价。
 - **起点**：样本外检验与 Exeter 一样以 2026-10-22 收盘为 1，账本首个记录也是 2026-12-15。16 套参数在登记当天才抽取，所以登记以前的净值都是回放，真正的样本外从登记后的首个收盘算起。
-- **回测**（2007-01-03 至 2026-12-24）：年化 85.2%，最大回撤 −29.9%，夏普 1.78。同期 Exeter 为 111.9%、−37.4%、1.83。
-- **版本**：当前 `custom-exeter-river-gfsi`。`custom-exeter-river-85`（自算 GFSI 底、没有顶）和最初的 `custom-exeter-river`（×0.75）已归档，净值点保留。
+- **回测**（2007-01-03 至 2026-12-24）：年化 92.8%，最大回撤 −34.2%，夏普 1.80。同期 Exeter 为 121.8%、−39.7%、1.85。
+- **版本**：当前 `custom-exeter-river-accel`。`custom-exeter-river-gfsi`（没有加速灯）、`custom-exeter-river-85`（自算 GFSI 底、没有顶）和最初的 `custom-exeter-river`（×0.75）已归档，净值点保留。
 - **独立性**：River 的数据或计算出错只给出警告，不影响 Exeter 和原六套策略。
 
-登记由 `node scripts/register-river.mjs --at <UTC时间>` 完成，登记信息在 `tracking/registrations/custom-exeter-river-gfsi.json`；检验为 `node scripts/test_river.mjs`。网页用 `?strategy=<策略ID>` 记住所选策略，随策略变化的说明文字集中在 `public/strategy-copy.js`。
+登记由 `node scripts/register-river.mjs --at <UTC时间>` 完成，登记信息在 `tracking/registrations/custom-exeter-river-accel.json`；检验为 `node scripts/test_river.mjs`。网页用 `?strategy=<策略ID>` 记住所选策略，随策略变化的说明文字集中在 `public/strategy-copy.js`。
 
 ## 数据断更
 
@@ -237,6 +257,6 @@ BB 使用 FRED **BAMLH0A1HYBB**（美国 BB 级高收益债期权调整利差，
 
 ## 鲁棒性检验
 
-改策略参数之前运行 `node scripts/robustness/check.mjs`：细扫 32 个参数找孤锋（挪 ±20% 回撤就变差 5pp 以上的参数），并按固定的六条标准判断一个改动是否通过；加规则要先用 `--goal` 申报目标。规则和用法见 `docs/robustness-check.md`，每次检验在 `docs/robustness-log.md` 登记一行。`node scripts/test_robustness.mjs` 检查脚本替换引擎常数后与原引擎结果一致。
+改策略参数之前运行 `node scripts/robustness/check.mjs`：细扫 33 个参数找孤锋（挪 ±20% 回撤就变差 5pp 以上的参数），并按固定的六条标准判断一个改动是否通过；加规则要先用 `--goal` 申报目标。规则和用法见 `docs/robustness-check.md`，每次检验在 `docs/robustness-log.md` 登记一行。`node scripts/test_robustness.mjs` 检查脚本替换引擎常数后与原引擎结果一致。
 
 历史信号输入在上游规则变化后要重算，见 `docs/signal-panel.md`。

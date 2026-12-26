@@ -8,10 +8,11 @@ const C=globalThis.CustomBacktest;
 const read=file=>JSON.parse(readFileSync(new URL('../'+file,import.meta.url)));
 const asset=validateRevisionZeroAsset(read('public/revision-zero.json'));
 const eventDates=C.revisionZeroEvents(asset.weekly);
+// 2026-12-26 重录：上游改用周报图里的 EPS，2016-12 起的增速基数由此订正，零点从 18 个变为 14 个。
 const expected=`2015-03-20 2016-01-08 2016-04-01 2016-04-15
-2017-03-31 2017-05-05 2017-11-17 2019-03-22 2019-10-25 2019-12-13 2020-01-03 2020-02-14 2020-06-26
-2023-01-06 2023-04-21 2024-02-16 2024-12-13 2025-06-13`.split(/\s+/);
-assert.deepEqual(eventDates.filter(date=>date<='2025-06-13'),expected);
+2017-05-05 2017-11-10 2019-03-22 2020-01-03 2020-06-26
+2023-01-06 2023-04-21 2024-02-09 2025-01-03 2025-06-27`.split(/\s+/);
+assert.deepEqual(eventDates.filter(date=>date<='2025-06-27'),expected);
 
 const weekly=[
   ['2011-07-01',-1,-1,0],
@@ -100,7 +101,7 @@ const inWindow=i=>i>=first&&i<second+63;
 for(const bearGateMethod of ['ensemble','ma200']){
   const cfg={...config,bearGateMethod,[key]:true};
   // The asset's event list is an audit copy. The engine derives the dates from weekly.
-  const source=C.withRevisionZeroInputs(fixture,cfg,{...prior,weekly,events:[]});
+  const source=C.withRevisionInputs(fixture,cfg,{...prior,weekly,events:[]});
   const result=C.run(source,cfg),off=C.run(fixture,{...cfg,[key]:false});
   assert.equal(result.audit.revZeroReleaseDays,second+63-first);
   for(let i=first-1;i<=second+63;i++){
@@ -149,6 +150,7 @@ for(const [date,p] of Object.entries(off.details.points)){
 // Pins depend on the frozen signal panel; the 2026-12-13 panel recomputes red dots and CCC signals.
 // Recaptured 2026-12-15: the off-run pins were already stale on main (the off run is identical before and after this change);
 // the on-run pins and the 2012 gain changed because the upstream page no longer backfills the 2011-07~2013-07 baseline.
+// Recaptured 2026-12-26 (ratio and the 2025 gain): the upstream weekly series was corrected with the EPS read from the report charts.
 const legacyPanel=panel.meta.inputHash==='1501c042f02945b78242683f89d0a71e0eff2b36ab27a39dc5ebbe37e51b0833';
 const december13=panel.meta.inputHash==='19594e1792d71fb44a3e95499a9e66dc1ecd29fc94ee5d5409b5faa5533909d8';
 const [expectedHash,cases]=legacyPanel
@@ -166,9 +168,9 @@ for(const [enabled,result,cagr,mdd,sharpe] of cases){
   console.log(`revision zero ${enabled?'on':'off'} CAGR=${(actual.cagr*100).toFixed(4)}% MDD=${(actual.mdd*100).toFixed(4)}% Sharpe=${actual.sharpe.toFixed(4)} NAV=${actual.mult.toFixed(4)} released=${result.audit.revZeroReleaseDays}`);
 }
 const ratio=on.metrics.mult/off.metrics.mult;
-assert.ok(Math.abs(ratio-(legacyPanel?2.09:1.930))<=.002);
+assert.ok(Math.abs(ratio-(legacyPanel?2.09:1.927))<=.002);
 console.log('NAV ratio',ratio.toFixed(5));
-for(const [year,approx,precise] of legacyPanel?[[2012,8,7.62],[2016,43,42.98],[2023,39,38.63],[2025,-3,-3.11]]:[[2012,0,0],[2016,43,42.98],[2023,39,38.63],[2025,-3,-2.77]]){
+for(const [year,approx,precise] of legacyPanel?[[2012,8,7.62],[2016,43,42.98],[2023,39,38.63],[2025,-3,-3.11]]:[[2012,0,0],[2016,43,42.98],[2023,39,38.63],[2025,-3,-2.92]]){
   const growth=r=>r.history.findLast(p=>p.date.startsWith(String(year))).nav/
     r.history.findLast(p=>p.date.startsWith(String(year-1))).nav;
   const gain=(growth(on)/growth(off)-1)*100;

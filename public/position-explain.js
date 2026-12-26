@@ -35,7 +35,7 @@
     const cap=/本层前目标 ([\d.]+)× → 最终目标 ([\d.]+)×/.exec(all),vol=/10日年化实现波动率 ([\d.]+)%/.exec(all)?.[1];
     if(isCustom){
       const capOn=cap&&/已限制最终多头/.test(all);
-      const head=r.find(t=>/^(GFSI|vix反转|蓝点|实心红点|空心红点|黄点|CCC|信用压力|利差高于|当前无已启用)/.test(t)&&!/^(黄点已于|黄点锁定中|CCC压力位蓝点限制)/.test(t));
+      const head=r.find(t=>/^(GFSI|vix反转|蓝点|实心红点|空心红点|黄点|CCC|信用压力|利差高于|加速灯：|当前无已启用)/.test(t)&&!/^(黄点已于|黄点锁定中|CCC压力位蓝点限制)/.test(t));
       const asset=/动量选品结果 (\w+)/.exec(all)?.[1]||null;
       return {rule:String(point.state||'').split(' · ').filter(x=>x!=='CCC压力位蓝点限制').join(' · ')||'常态',head:head?.split(/[：:]/)[0]||null,
         capped:!!capOn,capAfter:capOn?Number(cap[2]):null,vol:vol?Number(vol):null,asset,target:capOn?Number(cap[2]):null};
@@ -76,9 +76,9 @@
       if(removed.length)why.push(`解除：${removed.map(c=>c.label).join('、')}`);
       if(Number.isFinite(a.target)&&Number.isFinite(b.target)&&a.target!==b.target)why.push(`目标敞口 ${num(a.target)}× → ${num(b.target)}×`);
     }
-    const bandText=`${num(band*100)} 个百分点`;
+    const bandText=`${num(band*100)} 个百分点`,direct=pre&&Math.abs(pre.gap)<=band+1e-12;
     if(!why.length)return `规则和目标与上次调仓后的目标（${ref.point.date}）相同，是价格波动引起的再平衡：${gapText||'资金权重偏离目标'}，超过再平衡带 ${bandText}，按原目标调回，敞口约 ${num(exA)}× → ${num(exB)}×。`;
-    return `与上次调仓后的目标（${ref.point.date}，信号日 ${ref.point.signalDate}）相比：${why.join('；')}。${gapText?gapText+'，':'资金权重偏离'}超过再平衡带 ${bandText}，收盘调仓，敞口约 ${num(exA)}× → ${num(exB)}×。`;
+    return `与上次调仓后的目标（${ref.point.date}，信号日 ${ref.point.signalDate}）相比：${why.join('；')}。${gapText?gapText+'，':'资金权重偏离'}${direct?'按规则不看再平衡带，收盘直接调仓':`超过再平衡带 ${bandText}，收盘调仓`}，敞口约 ${num(exA)}× → ${num(exB)}×。`;
   }
   // 多套平均的变动：先写平均值，再逐条写是什么让哪几套变了；最后是为什么在这一天成交。
   function ensembleChange(point,ref,{band,previous}){
@@ -89,30 +89,36 @@
     const direct=c.list.some(x=>x.again)||(pre&&Math.abs(pre.gap)<=band+1e-12);
     return `<p>和上次调仓的目标（信号日 ${esc(ref.point.signalDate)}）相比，16 套平均 <b>${num(c.before)}× → ${num(c.after)}×</b>，乘 ${num(scale)} 后目标 ${num(c.before*scale)}× → ${num(c.after*scale)}×。${esc(asset)}</p>`+
       `<ol class="px-causes${c.list.length===1?' single':''}">${c.list.map(x=>`<li>${esc(S.causeText(x))}。</li>`).join('')}</ol>`+
-      `<p class="px-meta">${esc(c.rest)}${S.SETS}${pre?`调仓前 ${esc(pre.symbol)} 约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}%，`:''}${direct?'有新的抄底信号，不看再平衡带直接调仓':`偏离超过再平衡带 ${num(band*100)} 个百分点，收盘调仓`}，敞口约 ${num(exA)}× → ${num(exB)}×。</p>`;
+      `<p class="px-meta">${esc(c.rest)}${S.SETS}${pre?`调仓前 ${esc(pre.symbol)} 约 ${(pre.weights[pre.symbol]*100).toFixed(1)}%，目标 ${((point.weights?.[pre.symbol]??0)*100).toFixed(1)}%，`:''}${direct?`${c.list.some(x=>x.attack)?'有几套开始或不再按加速灯持有':'有新的抄底信号'}，不看再平衡带直接调仓`:`偏离超过再平衡带 ${num(band*100)} 个百分点，收盘调仓`}，敞口约 ${num(exA)}× → ${num(exB)}×。</p>`;
   }
   // 自定义策略（Exeter）：识别获胜规则、压力封顶及其他规则的当前状态。
   function custom(point,config){
     const reasons=ruleReasons(point),find=pre=>reasons.find(t=>t.startsWith(pre));
     const base=config?.baseExposure,used=[],skipped=[],context=[],nodes=[];
+    let now=base;   // 逐层算出的目标敞口；读不出时为 NaN，页面就不写目标
     const momentum=find('选品方法'),asset=/动量选品结果 (\w+)/.exec(momentum||'')?.[1]||/常态 (\w+)/.exec(reasons.join(''))?.[1]||'QQQ';
     if(Number.isFinite(base))nodes.push({label:`常态 ${asset}`,value:num(base)+'×'});
-    const head=reasons.find(t=>/^(GFSI|vix反转|蓝点|实心红点|空心红点|黄点|CCC|信用压力|利差高于|当前无已启用)/.test(t)&&!t.startsWith('黄点已于')&&!t.startsWith('黄点锁定中')&&!t.startsWith('CCC压力位蓝点限制'));
+    const head=reasons.find(t=>/^(GFSI|vix反转|蓝点|实心红点|空心红点|黄点|CCC|信用压力|利差高于|加速灯：|当前无已启用)/.test(t)&&!t.startsWith('黄点已于')&&!t.startsWith('黄点锁定中')&&!t.startsWith('CCC压力位蓝点限制'));
     if(head){
-      const label=head.split(/[：:]/)[0],target=/([\d.]+) 倍底层敞口/.exec(head)?.[1];
+      const label=head.split(/[：:]/)[0],scale=/常态敞口 × 乘数 ([\d.]+)/.exec(head)?.[1];
       if(!head.startsWith('当前无已启用')){
-        used.push(card(target?`${label}：目标 ${num(target)}×`:label,tidy(head),'已采用'));
-        nodes.push({label,value:target?num(target)+'×':'—'});
+        now=Number(/([\d.]+) 倍底层敞口|指定多头敞口 ([\d.]+)×|= ([\d.]+)× 底层敞口/.exec(head)?.slice(1).find(Boolean)
+          ??(head.includes('清仓至 BIL')?0:scale?base*scale:/蓝点分批生效[^]*? = ([\d.]+) 倍/.exec(reasons.join(''))?.[1]));
+        const known=Number.isFinite(now);
+        used.push(card(known?`${label}：目标 ${num(now)}×`:label,tidy(head),'已采用'));
+        nodes.push({label,value:known?num(now)+'×':'—'});
       }else used.push(card('没有预警生效',tidy(head),'常态'));
     }
     const gate=find('熊市闸门');
     if(gate){
       const m=/乘数 = [^=；]*= ([\d.]+)/.exec(gate)?.[1]??(/常态多头乘数为0/.test(gate)?'0':null);
-      const applied=!/本次采用独立配置或原目标已非多头|未生效/.test(gate);
-      if(applied&&m!==null){used.push(card(`熊市闸门：× ${num(m)}`,first(tidy(gate)),'当前生效'));nodes.push({label:'熊市闸门',value:'× '+num(m)});}
-      else context.push(`熊市闸门${m!==null?`乘数 ${num(m)}`:''}：${/抄底|GFSI(?! 顶)|vix/.test(head||'')?'抄底仓位不受闸门影响':'未作用于本次目标'}。`);
+      if(/本次常态多头(按乘数缩减|归零)/.test(gate)&&m!==null){
+        now*=m;
+        used.push(card(`熊市闸门：× ${num(m)}`,first(tidy(gate)),'当前生效'));
+        nodes.push({label:'熊市闸门',value:Number.isFinite(now)?num(now)+'×':'× '+num(m)});
+      }else context.push(`熊市闸门${m!==null?`乘数 ${num(m)}`:''}：${/抄底|GFSI(?! 顶)|vix/.test(head||'')?'抄底仓位不受闸门影响':gate.includes('处于零点释放窗口')?'盈利修正零点后暂停，不限制':'未作用于本次目标'}。`);
     }
-    const dd=find('回撤闸');if(dd)used.push(card('回撤闸',first(tidy(dd)),'当前生效'));
+    const dd=find('回撤闸');if(dd){now=NaN;used.push(card('回撤闸',first(tidy(dd)),'当前生效'));}
     const cap=find('CCC压力位蓝点限制');
     if(cap){
       const on=/成立；/.test(cap)&&/已限制最终多头/.test(cap);
@@ -121,6 +127,7 @@
       const release=/解除封顶另需[^。]*。/.exec(cap)?.[0]||'';
       if(on&&after){
         used.push(card(`CCC 极端压力封顶：${num(after)}×`,tidy(`CCC 252日分位 ≥ 95，多头目标受波动率上限约束${limit?`：${limit}`:''}${vol?`（QQQ 10日波动率 ${vol}%）`:''}。目标从 ${before}× 降到 ${after}×。${release}`),'当前生效'));
+        now=Number(after);
         nodes.push({label:'压力封顶',value:num(after)+'×'});
       }else context.push('CCC 极端压力未成立，波动率上限不生效。');
     }
@@ -136,7 +143,7 @@
       context.push(m?`BB 利差 ${m[1]}%（200日线 ${num(m[2])}%，10日线 ${num(m[3])}%）：${m[4]==='是'?'已确认':'未确认'} CCC 高于线信号，${m[5]==='是'?'已回落':'未回落'}。`:tidy(bb));}
     if(momentum)context.push(tidy(momentum.replace(/^选品方法 [^。]*。\s*/,'动量选品：')));
     const rebalanceNote=reasons.find(t=>t.startsWith('目标不变，实际资金权重偏离'));if(rebalanceNote)context.push(tidy(rebalanceNote));
-    return {nodes,used:used.join(''),skipped:skipped.join(''),context};
+    return {nodes,used:used.join(''),skipped:skipped.join(''),context,target:now};
   }
   // 多套平均（Exeter-River）：平均值 → 仓位系数，再列每种结果有几套。
   function averaged(point){
@@ -166,7 +173,7 @@
     const reason=parts.reason??(isCustom?(parts.nodes.length>1?parts.nodes.slice(1).map(n=>`${n.label} ${n.value}`).join(' → '):'没有预警生效，按常态持有'):tidy(parts.summary||point.state).replace(/。+$/,''));
     const pre=preTrade(point,previous);
     const traded=point.rebalanced&&previous?`收盘调仓：${weightText(pre?pre.weights:previous.weights)}${pre?'（调仓前，估算）':''} → ${weightText(point.weights)}`:point.rebalanced?'收盘调仓':'当日未调仓，按已有持仓估值';
-    const target=parts.target??(isCustom?(parts.nodes.length?Number(String(parts.nodes.at(-1).value).replace('×','')):null):Number(/最终敞口 ([\d.]+) 倍/.exec(parts.summary||'')?.[1]));
+    const target=parts.target??Number(/最终敞口 ([\d.]+) 倍/.exec(parts.summary||'')?.[1]);
     // 目标（信号决定）与实际持仓（上次调仓后随价格漂移）分开写，避免两个敞口看似矛盾。
     const eq=Object.entries(point.weights||{}).filter(([k,w])=>k!=='BIL'&&w>1e-9);
     const lev=eq.length===1?LEVERAGE[eq[0][0].replace(/^SYN_/,'')]:null;
