@@ -78,7 +78,7 @@ const revisionZero=usesRevision||readsRevision(config.custom)?await read('public
 const frozenFor=c=>C.withRevisionInputs(C.withBbInputs(exportPanel,bbConfig,bbOas),c,revisionZero),frozen=frozenFor(document.config);
 const validated=C.validate({...document.config,name:args.name},frozen);
 const suppliedRules=new Set(document.config.rules.map(rule=>rule.id));
-const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||['breadth','gfsi_top','rev_accel','season'].includes(rule.id))||suppliedRules.has(rule.id))};
+const custom={...validated,rules:validated.rules.filter(rule=>!(C.isBottomRule(rule.id)||['breadth','gfsi_top','rev_accel','season','season_hurt'].includes(rule.id))||suppliedRules.has(rule.id))};
 const sourceCopy=structuredClone(document.config);sourceCopy.name=args.name;
 // Legacy exports omitted these false switches. Preserve their version digest on re-import.
 for(const key of ['cccAboveBbConfirmEnabled','cccStressBbReleaseEnabled','revisionZeroGateReleaseEnabled','gfsiAboveCapEnabled','blueCappedCompareEnabled']){

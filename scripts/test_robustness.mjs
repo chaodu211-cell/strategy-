@@ -93,6 +93,13 @@ const lamps = {...toy, revisionAccel: ['a', 'b', 'c', 'd', 'e'], season: ['1', '
 assert.deepEqual([turned.season, turned.revisionAccel], [['1', '5', '2', '3', '4'], lamps.revisionAccel]);
 const shorting = k => run(globalThis.CustomBacktest, lights, {}, undefined, shiftSignals(['season'], k));
 assert.notEqual(nav(shorting(0)), nav(shorting(100)));
+// 受伤做空看的是同一盏灯：从财报季灯换过来、或两条一起开，都算新启用，平移同一串；它的倍数另用一串随机数
+const swap = {...lights, rules: lights.rules.map(r => r.id === 'season' ? {id: 'season_hurt', action: 'short', value: 1, days: 1, priority: 2} : r)}, both = {...lights, rules: [...lights.rules, swap.rules.at(-1)]};
+assert.deepEqual([newSignals(lights, swap), newSignals(lights, both), newSignals(swap, both)], [['season_hurt'], ['season_hurt'], ['season']]);
+assert.deepEqual(shiftSignals(['season_hurt'], 1)(lamps, {start: '2021-01-04', end: '2021-01-07'}).season, turned.season);
+const d5 = jointDraws({...withAccel, 'season.value': 1, 'season_hurt.value': 1}, {}, 5, 20261212, 0.2);
+assert.deepEqual(d5.map(v => Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith('season_hurt.')))), d4);
+assert.ok(d5.every(v => Math.abs(v['season_hurt.value'] - 1) <= 0.2 + 1e-9 && Math.abs(v['season_hurt.value'] - v['season.value']) > 1e-9));
 
 // Exeter-River（16 套平均）也能跑
 const river = {...clone(cfg), ensemble: {id: 'river-16', scale: 0.85}, end: '2021-12-31'};

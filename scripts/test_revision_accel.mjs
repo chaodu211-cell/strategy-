@@ -129,7 +129,8 @@ assert.deepEqual(revisionSummary(asset,dates.filter(d=>d<='2024-04-08')).accel,{
 // --- 真实数据：亮灯天数和回测落在登记时的范围内（周报历史可能小幅订正，所以只核对范围） ---
 {
   const registered=read('tracking/config.json').custom,real=read('public/custom-inputs.json'),live=read('public/daily-live.json');
-  const settings={...registered,rules:[...registered.rules.filter(r=>r.id!=='rev_accel'),{id:'rev_accel',action:'long',value:4,days:1,priority:65}]};
+  // 只核对加速灯：空仓日的做空规则（财报季灯、受伤做空）先去掉，换了登记版本也不影响。
+  const settings={...registered,rules:[...registered.rules.filter(r=>!['rev_accel','season','season_hurt'].includes(r.id)),{id:'rev_accel',action:'long',value:4,days:1,priority:65}]};
   const source=C.extendInputs(real,null,read('public/dgs30.json'),live.vixTermRelease,settings,read('public/gfsi-signals.json'),read('public/bb-oas.json'),read('public/revision-zero.json'),read('public/breadth-signals.json'));
   const {metrics:m,audit}=C.run(source,{...settings,end:source.meta.end});
   assert.ok(m.cagr>1.18&&m.cagr<1.30&&m.mdd>-.42&&m.mdd<-.36,JSON.stringify(m));

@@ -121,11 +121,11 @@
     const dd=find('回撤闸');if(dd){now=NaN;used.push(card('回撤闸',first(tidy(dd)),'当前生效'));}
     const season=find('财报季灯');
     if(season){
-      const short=/改为做空纳指 ([\d.]+)×/.exec(season)?.[1];
+      const short=/改为做空纳指 ([\d.]+)×/.exec(season)?.[1],hurt=season.includes('（市场受伤）');
       if(short){
         now=-Number(short);
-        used.push(card(`财报季灯灭：做空 ${num(short)}×`,tidy(season),'已采用'));
-        nodes.push({label:'财报季灯',value:num(now)+'×'});
+        used.push(card(`${hurt?'受伤做空：':'财报季灯灭：做空 '}${num(short)}×`,tidy(season),'已采用'));
+        nodes.push({label:hurt?'受伤做空':'财报季灯',value:num(now)+'×'});
       }else context.push(tidy(season));
     }
     const cap=find('CCC压力位蓝点限制');

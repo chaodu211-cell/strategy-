@@ -231,8 +231,9 @@ function renderUpstream(){
     usage:ruleUse('triangle','触发','vix反转')});
   const r=up.revision;
   if(r){const sign=n=>Number.isFinite(n)?(n>0?'+':'')+fmt(n,2):'—',light=r.accel;
-    const accel=registeredRule('rev_accel'),season=registeredRule('season'),quarter=r.season,uses=[accel&&accel.action==='long'?`加速灯亮时，常态 ${x2(cfg.baseExposure)} 提高到 ${x2(accel.value)}（优先级 ${accel.priority}，熊市闸门照常缩减），熄灯后调回。`:'',
+    const accel=registeredRule('rev_accel'),season=registeredRule('season'),hurt=registeredRule('season_hurt'),quarter=r.season,uses=[accel&&accel.action==='long'?`加速灯亮时，常态 ${x2(cfg.baseExposure)} 提高到 ${x2(accel.value)}（优先级 ${accel.priority}，熊市闸门照常缩减），熄灯后调回。`:'',
       season&&season.action==='short'&&season.value>0?`财报季灯灭的月份，按其他规则空仓的日子改为做空纳指 ${x2(season.value)}；有仓位的日子不动。`:'',
+      hurt&&hurt.action==='short'&&hurt.value>0?`受伤做空：财报季灯灭的月份，空仓只要不是红点清出来的，就改为做空纳指 ${x2(hurt.value)}；红点清的仓和有仓位的日子不动。`:'',
       cfg?.revisionZeroGateReleaseEnabled&&cfg?.bearGateEnabled?`零点后暂停熊市闸门 ${r.windowDays} 个交易日。`:''].filter(Boolean);
     auxCard('model-revision',{tag:[light?.on?'加速灯亮':'',r.active?'闸门暂停中':''].filter(Boolean).join(' · ')||(r.watch?'下修加速':'未触发'),level:light?.on||r.active?'active':r.watch?'watch':'clear',
     value:Number.isFinite(r.x13)?`${sign(r.x13)}%`:'—',sub:`8 周二阶导 ${sign(r.a8)}% · 周报 ${r.date}`,

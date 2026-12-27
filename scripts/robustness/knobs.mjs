@@ -51,6 +51,7 @@ export const KNOBS = [
   R('gfsi_top', ['days'], 'GFSI顶天数', {int: true, min: 1, late: true}),
   R('rev_accel', ['value'], '加速灯倍数', {late: true}),
   R('season', ['value'], '财报季灯做空倍数', {late: 2}),
+  R('season_hurt', ['value'], '受伤做空倍数', {late: 3}),
 ];
 
 // 把一组取值写进设置与引擎常数。values: {knobId: value}
@@ -84,7 +85,7 @@ export function grid(k, base, width = 0.2) {
 // 联合扰动的取值：所有参数同时在现值 ±width 内均匀随机取值，n 组。
 // cur：每个参数的当前值；base：其他要保留的取值（如候选的引擎常数）。每个参数都消耗一个随机数，缺规则时抽样也不错位。
 export function jointDraws(cur, base, n, seed, width) {
-  const streams = [rng(seed), rng(seed + 1), rng(seed + 2)], draws = [];
+  const streams = [rng(seed), rng(seed + 1), rng(seed + 2), rng(seed + 3)], draws = [];
   for (let d = 0; d < n; d++) {
     const vals = {...base};
     for (const k of KNOBS) {
