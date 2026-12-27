@@ -96,8 +96,8 @@ assert.deepEqual(C.run(data,config(0,null,rules)).history,C.run(panel,config(nul
 
 // --- 16 套平均 ---
 const page={window:{CustomBacktest:C}};page.globalThis=page;
-for(const f of ['strategy-copy.js','position-explain.js','history-chart.js'])vm.runInNewContext(readFileSync(new URL('../public/'+f,import.meta.url),'utf8'),page);
-const {StrategyCopy:S,PositionExplain:P,HistoryChart:H}=page.window,same=(a,b)=>assert.deepEqual(JSON.parse(JSON.stringify(a)),b);
+for(const f of ['strategy-copy.js','position-explain.js','history-chart.js','strategy-details.js'])vm.runInNewContext(readFileSync(new URL('../public/'+f,import.meta.url),'utf8'),page);
+const {StrategyCopy:S,PositionExplain:P,HistoryChart:H,StrategyDetails:Details}=page.window,same=(a,b)=>assert.deepEqual(JSON.parse(JSON.stringify(a)),b);
 {
   const id=read('public/river-sets.json').id,none=dates.map(()=>0),only=mask([stress,'ccc_stress']);
   // 前 6 套红点和信用压力都有，中间 4 套只有信用压力，后 6 套什么都没有。
@@ -128,6 +128,13 @@ const {StrategyCopy:S,PositionExplain:P,HistoryChart:H}=page.window,same=(a,b)=>
   same(change('2024-04-26'),['实心红点的有效期结束。','空仓不再是红点清出来的，财报季灯 2024-04 又是灭的，改为做空。']);
   same(change('2024-04-26',C.run(data,config(.75,.5,rules)).details.points),['实心红点的有效期结束。','空仓的原因变了，做空由 0.50× 改为 0.75×。']);
   same(change('2024-06-13'),['信用压力（分位≥95）条件退出。']);
+}
+// 策略规则弹窗：登记规则那一行，和算出仓位的步骤。
+{
+  const valid=C.validate({...config(.75,.5,rules),end:data.meta.end},data),t=C.targetSeries(data,valid,dates.indexOf('2024-02-01'),true).at(-1);
+  const html=Details.registeredContent({name:'Exeter',holdings:[{symbol:'SQQQ',weight:.25,leverage:-3}],cash:.75,exposure:-.75,signalDate:'2024-02-01',formula:'',reasons:[],allocationBreakdown:t.allocationBreakdown,configSnapshot:valid});
+  assert.match(html,/<strong>财报季灯<\/strong> · 指定纳指空头 0\.5 · 灯灭且按其他规则空仓时<\/li>/);assert.match(html,/<strong>受伤做空<\/strong> · 指定纳指空头 0\.75 · 灯灭且按其他规则空仓时（红点清仓除外）<\/li>/);
+  assert.match(html,/<dt>受伤做空<\/dt><dd><strong>设为 -0\.75 倍<\/strong>/);
 }
 // 随策略变化的介绍文字。
 {

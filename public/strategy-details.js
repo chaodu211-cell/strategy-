@@ -92,7 +92,7 @@
       const rule=config.rules.find(r=>r.id===id);
       if(!rule||rule.action==='ignore')return [];
       const value=['flat','ignore'].includes(rule.action)?'':` ${rule.value}`;
-      if(flatOnly)return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)} · 灯灭且按其他规则空仓时</li>`];
+      if(flatOnly)return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)} · 灯灭且按其他规则空仓时${id==='season_hurt'?'（红点清仓除外）':''}</li>`];
       return [`<li><strong>${esc(label)}</strong> · ${esc(C.actionLabel(id,rule.action)+value)}${rule.exitOnWarning?` · ${C.WARNING_EXIT_LABEL}`:state?' · 条件保持时':rule.days?` · ${rule.days} 个交易日`:''} · 优先级 ${rule.priority}</li>`];
     }).join('');
     return currentContent(s)+
@@ -139,5 +139,5 @@
     dialog.querySelector('[data-strategy-history]').addEventListener('click',()=>{close();onHistory(selected);});
     return{open(s,selector){returnSelector=selector;selected=s;document.querySelector('#strategy-dialog-title').textContent=name(s);document.querySelector('#strategy-dialog-description').textContent='具体策略规则 · 当前仓位与依据';if(!dialog.open)dialog.showModal();document.documentElement.classList.add('strategy-dialog-open');return show(s);},close};
   }
-  root.StrategyDetails=Object.freeze({buildContent,ruleRows,attach});
+  root.StrategyDetails=Object.freeze({buildContent,registeredContent,ruleRows,attach});
 })(window);
