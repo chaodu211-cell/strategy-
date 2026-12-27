@@ -7,9 +7,9 @@
   function of(strategy){
     const c=strategy.configSnapshot,name=strategy.name,e=c.ensemble,band=num(c.band*100),uses=id=>c.rules.some(r=>r.id===id&&r.action!=='ignore'),top=uses('gfsi_top'),accel=uses('rev_accel'),season=uses('season'),hurt=uses('season_hurt');
     const date=(strategy.registeredAt||strategy.startDate).slice(0,10);
-    // 后来加的规则各在哪天登记；最后加的一条就是这个版本的登记日期。
-    const added=[top&&['GFSI 顶底规则','2026-12-25'],accel&&['加速灯','2026-12-26'],season&&['财报季灯','2026-12-26'],hurt&&['受伤做空',date]].filter(Boolean);
-    const when=added.map(([label,day],i)=>`${label}在 ${i===added.length-1?date:day}`).join('、')+' 登记',later=added.slice(top?1:0).map(([label])=>'、'+label).join('');
+    // 后来加的规则各在哪天第一次登记。
+    const added=[top&&['GFSI 顶底规则','2026-12-25'],accel&&['加速灯','2026-12-26'],season&&['财报季灯',hurt?'2026-12-26':date],hurt&&['受伤做空',date]].filter(Boolean);
+    const when=added.map(([label,day])=>`${label}在 ${day}`).join('、')+' 登记',later=added.slice(top?1:0).map(([label])=>'、'+label).join('');
     const revision=['何时',[accel?'加仓':'',season||hurt?'在空仓日做空':'','暂停熊市闸门'].filter(Boolean).join('、何时')].join('');
     if(!e)return {
       tag:'单套参数',

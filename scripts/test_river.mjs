@@ -49,7 +49,10 @@ assert.deepEqual(gfsiSeries([['2026-01-02', '80'], ['2026-01-05', ''], ['2026-01
   {dates: ['2026-01-02', '2026-01-06'], close: [1, 1], percentile: [80, 80]}, '剔除休市日，缺值沿用前值');
 
 // --- Averaging ---
-const exeter = config.custom, scale = .85, river = {...structuredClone(exeter), name: 'Exeter-River', band: .1, ensemble: {id: asset.id, scale, gfsi: 'published'}};
+const exeter = config.custom, scale = .85, river = structuredClone(config.parallel.find(x => x.custom.ensemble?.id === asset.id).custom);
+// River 从 2026-12-27 起有自己的规则（受伤做空），不再等于 Exeter 加 16 套平均，所以直接测登记的配置。
+assert.deepEqual([river.name, river.band, river.ensemble], ['Exeter-River', .1, {id: asset.id, scale, gfsi: 'published'}]);
+assert.deepEqual(['rev_accel', 'season', 'season_hurt'].map(id => river.rules.find(r => r.id === id)).map(r => [r.action, r.value]), [['ignore', 4], ['ignore', .5], ['short', 1]]);
 const inputs = cfg => C.extendInputs(panel, null, rates, live.vixTermRelease, cfg, gfsi, bb, revision, breadth, asset);
 const source = inputs(river), end = source.dates.length - 1;
 const valid = cfg => C.validate({...cfg, end: source.meta.end}, source);
@@ -76,7 +79,7 @@ const a = run(plain, exeter), b = run({...plain, ensembleMembers: same}, {...exe
 assert.equal(a.history.length, b.history.length);
 a.history.forEach((p, i) => assert.ok(Math.abs(p.nav / b.history[i].nav - 1) < 1e-9, '16 套相同时应与单套逐日一致 ' + p.date));
 const full = C.run(source, {...river, end: source.meta.end}).metrics;
-assert.ok(full.cagr > .94 && full.cagr < 1.02 && full.mdd > -.36 && full.mdd < -.32, JSON.stringify(full));
+assert.ok(full.cagr > .92 && full.cagr < .98 && full.mdd > -.32 && full.mdd < -.28, JSON.stringify(full));
 // 不带 gfsi 标记的旧登记版仍用 16 套各自算的 GFSI 底，原样不变；去掉标记的新版则不同。
 {
   const old = (await read('tracking/registrations/custom-exeter-river-85.json')).configSnapshot, data = inputs(old), m = C.run(data, {...old, end: data.meta.end}).metrics;

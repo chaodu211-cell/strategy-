@@ -148,17 +148,24 @@
       },
       {
         "id": "rev_accel",
-        "action": "long",
+        "action": "ignore",
         "value": 4,
         "days": 1,
         "priority": 65
       },
       {
         "id": "season",
-        "action": "short",
+        "action": "ignore",
         "value": 0.5,
         "days": 1,
         "priority": 1
+      },
+      {
+        "id": "season_hurt",
+        "action": "ignore",
+        "value": 0.75,
+        "days": 1,
+        "priority": 2
       }
     ],
     "start": "2007-01-03",
@@ -173,23 +180,24 @@
     "Exeter-River 于 2026-12-22 改为仓位系数 0.85 重新登记（custom-exeter-river-85），原 0.75 版归档。16 套参数在登记当天按已知历史抽取，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
     "Exeter-River 于 2026-12-25 换用 GFSI 仓库发布的底和顶并重新登记（custom-exeter-river-gfsi），原版 custom-exeter-river-85 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
     "Exeter-River 于 2026-12-26 加上加速灯并重新登记（custom-exeter-river-accel），原版 custom-exeter-river-gfsi 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
+    "Exeter-River 于 2026-12-26 再加上财报季灯并重新登记（custom-exeter-river-season），原版 custom-exeter-river-accel 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。",
     "自定义策略按本文件登记。历史回放按当前参数重算，后续每日跟踪接续该净值，旧版本归档。",
-    "Exeter-River 于 2026-12-26 再加上财报季灯并重新登记（custom-exeter-river-season），原版 custom-exeter-river-accel 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。"
+    "Exeter-River 于 2026-12-27 去掉加速灯、用受伤做空 1 倍换掉财报季灯并重新登记（custom-exeter-river-hurt），原版 custom-exeter-river-season 归档。规则按已知历史选定，登记以前的净值均为回放，真正的样本外记录从登记后的首个收盘开始。"
   ],
-  "customId": "custom-exeter-season",
+  "customId": "custom-exeter-gfsi-top-2",
   "customRegistration": {
-    "strategyId": "custom-exeter-season",
-    "previousStrategyId": "custom-exeter-accel",
+    "strategyId": "custom-exeter-gfsi-top-2",
+    "previousStrategyId": "custom-exeter-season",
     "name": "Exeter",
-    "startDate": "2026-12-26",
-    "registeredAt": "2026-12-26T18:33:29Z",
-    "configVersion": "fcbdf1c7bdb53c714903224e3953d76375126efa02c059edadbf653ed9e74884",
-    "sourceSettingsFile": "Exeter-财报季灯设置.json",
-    "sourceSettingsSHA256": "bb3704847e08b5eddb42fc4a9f4718f0907b0acb4aa9688220710112fbeaf326"
+    "startDate": "2026-12-27",
+    "registeredAt": "2026-12-27T14:59:56Z",
+    "configVersion": "136bc0a79d4d284a4544d13560f5eedc535e95117bef9a496916b08122a0f1e2",
+    "sourceSettingsFile": "exported-final.json",
+    "sourceSettingsSHA256": "00826ad39e49f2daab2dd494e3c335eaecbfe702c5860f6503caaaa0d6ed9c09"
   },
   "parallel": [
     {
-      "id": "custom-exeter-river-season",
+      "id": "custom-exeter-river-hurt",
       "custom": {
         "schemaVersion": 1,
         "name": "Exeter-River",
@@ -331,17 +339,24 @@
           },
           {
             "id": "rev_accel",
-            "action": "long",
+            "action": "ignore",
             "value": 4,
             "days": 1,
             "priority": 65
           },
           {
             "id": "season",
-            "action": "short",
+            "action": "ignore",
             "value": 0.5,
             "days": 1,
             "priority": 1
+          },
+          {
+            "id": "season_hurt",
+            "action": "short",
+            "value": 1,
+            "days": 1,
+            "priority": 2
           }
         ],
         "start": "2007-01-03",
@@ -354,13 +369,13 @@
         }
       },
       "registration": {
-        "strategyId": "custom-exeter-river-season",
-        "previousStrategyId": "custom-exeter-river-accel",
+        "strategyId": "custom-exeter-river-hurt",
+        "previousStrategyId": "custom-exeter-river-season",
         "name": "Exeter-River",
-        "startDate": "2026-12-26",
-        "registeredAt": "2026-12-26T18:33:29Z",
-        "configVersion": "b0776b668e12eb269b9a184bd1d4b55866e83b5b8886bcbb21f897e5636c4ef6",
-        "basedOn": "custom-exeter-season"
+        "startDate": "2026-12-27",
+        "registeredAt": "2026-12-27T14:59:59Z",
+        "configVersion": "673eb52e7d8bd34845b71c781857f6126f77397646a528aecdd78dfd0e63b020",
+        "basedOn": "custom-exeter-gfsi-top-2"
       }
     }
   ]
