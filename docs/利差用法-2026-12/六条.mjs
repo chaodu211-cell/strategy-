@@ -1,5 +1,5 @@
 // 六条标准，全用快速引擎，抽样、挡位和算法与 scripts/robustness/check.mjs 相同。
-// 用法：node 六条.mjs ex|rv [版本号 …] [--tries N]。不写版本号就跑全部候选；W=进程数，默认 4；每版约 15 到 25 秒。
+// 用法：node 六条.mjs ex|rv [版本号 …] [--tries N]。不写版本号就跑全部候选；W=进程数，默认 4。两个进程时 Exeter 全部约 2 分钟，River 约 12 分钟。
 import {Worker,isMainThread,parentPort} from 'node:worker_threads';
 import * as F from './快速引擎.mjs';import {V,clone,settings,pick} from './候选.mjs';
 const {KNOBS,applyValues,jointDraws,grid}=await import('../../scripts/robustness/knobs.mjs');
