@@ -1,4 +1,4 @@
-// 现役设置和十种候选用法。每个候选是一个函数：拿到现役设置的副本，改成候选。
+// 现役设置和十八种候选用法。每个候选是一个函数：拿到现役设置的副本，改成候选。
 import {readFileSync} from 'node:fs';
 export const clone=x=>structuredClone(x);
 const REG={ex:'custom-exeter-gfsi-top-2',rv:'custom-exeter-river-hurt'};
@@ -8,21 +8,35 @@ export const BB_SETS=[[220,12,4,9],[171,9,3,12],[227,10,2,11],[239,11,4,10],[234
 const rule=(c,id)=>c.rules.find(r=>r.id===id),CUTS=['ccc_top','ccc_stress','ccc_above'];
 const noCuts=c=>{for(const id of CUTS)rule(c,id).action='ignore';return c;},noCap=c=>Object.assign(c,{cccStressBlueLimitEnabled:false,gfsiAboveCapEnabled:false,cccStressBbReleaseEnabled:false});
 const lift=by=>({lift:['stress','above','top'],liftBy:by});
+// 急升：CCC 的 w 日变化到过去一年第 thr 分位
+const spike=w=>({kind:'spike',src:'ccc',w,thr:95}),high={kind:'high',src:'ccc',w:21,thr:95,near:5,cool:63},fall={kind:'fall',src:'ccc',w:42,thr:95,look:20,dd:10,cool:20};
+export const buy=(c,days,value=4)=>{Object.assign(rule(c,'ccc_bot'),{action:'scale',value,days,priority:94});return c;};
+const X=(c,x)=>Object.assign(c,{x:structuredClone(x)});
 export const V={
   '现役':c=>c,
   '1 转差就限仓':c=>Object.assign(noCuts(c),{x:{capOrd:'above',capBot:'above'}}),
   '2 只改普通多头':c=>Object.assign(noCuts(c),{x:{capOrd:'aboveOrStress'}}),
   '3 只改抄底仓':c=>Object.assign(c,{x:{capBot:'aboveOrStress'}}),
   '4 转差或压力就限仓':c=>Object.assign(noCuts(c),{x:{capOrd:'aboveOrStress',capBot:'aboveOrStress'}}),
-  '5 见底当抄底信号':c=>{Object.assign(rule(c,'ccc_bot'),{action:'scale',value:4,days:20,priority:94});return c;},
+  '5 见底当抄底信号':c=>buy(c,20),
   '6 闸门减仓时不叠加':c=>Object.assign(c,{x:lift('gate')}),
   '7 修复日放开减仓':c=>Object.assign(c,{x:lift('heal')}),
   '8 vix反转也限高':c=>Object.assign(c,{x:{capBy:{triangle:'before'}}}),
   '9 转差时拿QQQ':c=>Object.assign(c,{x:{qqqWhenAbove:true}}),
   '10 River各套BB参数':c=>Object.assign(c,c.ensemble?{x:{bbSets:BB_SETS}}:{}),
+  // 第三轮：急升和扩散
+  '11 急升日减半':c=>X(c,{sig:spike(42),use:'cut'}),
+  '12 急升日封顶':c=>X(c,{sig:spike(42),use:'cap'}),
+  '13 高位急升算见顶':c=>X(c,{sig:high,use:'top'}),
+  '14 高位急升清仓':c=>X(c,{sig:high,use:'flat',days:63}),
+  '15 急升回落抄底':c=>X(buy(c,53),{sig:fall,use:'bottom'}),
+  '16 扩散到投资级再减':c=>X(c,{sig:{kind:'ig',n:200},use:'deeper',deep:.25}),
+  '17 见顶要BB确认':c=>X(c,{sig:{kind:'conf'},use:'gateTop'}),
+  '18 压力要BB确认':c=>X(c,{sig:{kind:'stress',thr:95},use:'gateStress'}),
   // 对照，不是候选
   'a 去掉三条减仓':noCuts,
   'b 去掉封顶':noCap,
   'c 利差规则全去掉':c=>Object.assign(noCap(noCuts(c)),{cccAboveBbConfirmEnabled:false}),
 };
-export const pick=(f,names)=>Object.keys(V).filter(v=>v!=='现役'&&(f==='rv'||!v.startsWith('10 '))&&(names.length?names.includes(v.split(' ')[0]):/^\d/.test(v)));
+// 第 16 版要用仓库里没有的 BAA10Y，没给就跳过
+export const pick=(f,names)=>Object.keys(V).filter(v=>v!=='现役'&&(f==='rv'||!v.startsWith('10 '))&&(names.length?names.includes(v.split(' ')[0]):/^\d/.test(v))).filter(v=>!v.startsWith('16 ')||process.env.BAA10Y||void console.log('没有设环境变量 BAA10Y，跳过第 16 版'));

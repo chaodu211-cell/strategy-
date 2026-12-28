@@ -6,7 +6,10 @@
 //   lift + liftBy：三条利差减仓里哪几条、在哪些日子不生效（'gate' 熊市闸门在减仓，'heal' 修复日）
 //   qqqWhenAbove：转差时不拿 SOXX
 //   bbSets：River 每套自己的 [BB 长均线, 短均线, 斜率天数, QQQ 短均线]
-// 错开日期的对照走 env：shiftAbove（转差日）、shiftLift（减仓不生效的日子）、bot（见底日）。
+//   sig + use：急升和扩散（第 11 版起）。sig 是哪串信号，见 signalOf；use 是拿它做什么：
+//     cut 当天算“高于线”减仓 | cap 当天普通多头封顶 | flat 之后 days 天普通多头清仓 | top 也算见顶预警 | bottom 当抄底信号
+//     deeper 高于线减仓改用 deep | gateTop / gateStress 不在这些日子的见顶 / 压力作废
+// 错开日期的对照走 env：shiftAbove（转差日）、shiftLift（减仓不生效的日子）、bot（见底日）、shiftSig（sig 那串信号）。
 import {readFileSync} from 'node:fs';
 const read=f=>JSON.parse(readFileSync(new URL('../../'+f,import.meta.url),'utf8'));
 const ORDER=['red','red_ad','blue','blue_soft','yellow','ccc_top','ccc_bot','ccc_stress','ccc_above','triangle','gfsi','breadth','gfsi_top','rev_accel','season','season_hurt'];
@@ -26,9 +29,11 @@ export function data(){
   const zero=[];{let prev=0;for(const [d,x13,a8] of rz.weekly){const s=a8==null?0:Math.sign(a8);if(s>0&&prev<0&&x13!=null&&x13<0)zero.push(d);if(s!==0)prev=s;}}
   const zstart=[];{let s=0;for(const e of zero){while(s<T&&P.dates[s]<=e)s++;if(s===T)break;zstart.push(s);}}
   const rows=new Map(rz.season.rows.map(r=>[r[0],r[1]===1])),seasonOff=Uint8Array.from(P.dates,d=>rows.get(d.slice(0,7))===false?1:0);
-  // BB 对齐
-  const bd=Object.keys(bb.observations).sort(),bv=new Float64Array(T).fill(NaN);
-  for(let t=0;t<T;t++){const s=P.readings?.[t]?.[5];if(!/^\d{4}-\d{2}-\d{2}$/.test(s??''))continue;let lo=0,hi=bd.length;while(lo<hi){const m=(lo+hi)>>1;if(bd[m]<=s)lo=m+1;else hi=m;}const d=bd[lo-1],v=bb.observations[d];if(!Number.isFinite(v)||Date.parse(s)-Date.parse(d)>7*864e5)continue;bv[t]=v;}
+  // 按 CCC 读数的来源日对齐另一条利差（BB、Baa）
+  const align=obs=>{const bd=Object.keys(obs).sort(),bv=new Float64Array(T).fill(NaN);
+    for(let t=0;t<T;t++){const s=P.readings?.[t]?.[5];if(!/^\d{4}-\d{2}-\d{2}$/.test(s??''))continue;let lo=0,hi=bd.length;while(lo<hi){const m=(lo+hi)>>1;if(bd[m]<=s)lo=m+1;else hi=m;}const d=bd[lo-1],v=obs[d];if(!Number.isFinite(v)||Date.parse(s)-Date.parse(d)>7*864e5)continue;bv[t]=v;}
+    return bv;};
+  const bv=align(bb.observations),cv=Float64Array.from(P.readings,r=>r?.[2]??NaN);
   const month=P.dates.map(d=>d.slice(0,7)),week=P.dates.map(d=>{const x=new Date(d+'T00:00:00Z');return +x-((x.getUTCDay()+6)%7)*864e5;});
   const bond=new Float64Array(T).fill(NaN);for(let t=0;t<T;t++){const v=dg[P.dates[t]];if(Number.isInteger(v))bond[t]=v;}
   const sym=P.symbols.map(s=>s.symbol),ix=s=>sym.indexOf(s),lev=P.symbols.map(s=>s.leverage);
@@ -39,7 +44,7 @@ export function data(){
   const rm=new Map(riv.dates.map((d,i)=>[d,riv.codes[i]]));
   const mem=Array.from({length:16},(_,m)=>{const s=new Int32Array(T),tr=new Uint8Array(T);for(let t=0;t<T;t++){const c=rm.get(P.dates[t])?.[m]??0;s[t]=c&511;tr[t]=c&512?1:0;}return {sig:s,tri:tr};});
   const bot=Uint8Array.from(sig,v=>v&64?1:0);
-  return D={bot,T,n,ret,cost,trad,sig,dates:P.dates,gap,day,tri,gev,top,zstart,seasonOff,bv,month,week,bond,sym,lev,tQ,tS,tN,tdc,dd52,mem,q:ix('QQQ'),s:ix('SOXX'),bil:ix('BIL'),ccc:P.readings.map(r=>r?.[2]??null),cache:new Map()};
+  return D={bot,T,n,ret,cost,trad,sig,dates:P.dates,gap,day,tri,gev,top,zstart,seasonOff,bv,month,week,bond,sym,lev,tQ,tS,tN,tdc,dd52,mem,q:ix('QQQ'),s:ix('SOXX'),bil:ix('BIL'),cv,align,cache:new Map()};
 }
 const memo=(k,f)=>{const c=D.cache;if(c.size>400){for(const q of c.keys())if(q[0]==='g'||q[0]==='m')c.delete(q);}if(!c.has(k))c.set(k,f());return c.get(k);};
 const bbMean=n=>memo('bb'+n,()=>{const {T,bv}=D,o=new Float64Array(T).fill(NaN);for(let t=n-1;t<T;t++){let s=0,ok=true;for(let i=t-n+1;i<=t;i++){if(bv[i]!==bv[i]){ok=false;break;}s+=bv[i];}if(ok)o[t]=Number((s/n).toFixed(12));}return o;});
@@ -74,6 +79,24 @@ function momentum(m){
     }
     return o;});
 }
+// 投资级一档：FRED 的 BAA10Y（穆迪 Baa 减 10 年期国债），不进仓库，用环境变量 BAA10Y 指向下载的 CSV
+const baa=()=>memo('BAA',()=>{const p=process.env.BAA10Y;if(!p)throw new Error('先下载 https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAA10Y ，再用环境变量 BAA10Y 指向它');
+  return D.align(Object.fromEntries(readFileSync(p,'utf8').split(/\r?\n/).map(l=>l.split(',')).filter(a=>/^\d{4}-/.test(a[0])&&a[1]&&Number.isFinite(+a[1])).map(a=>[a[0],+a[1]])));});
+const meanOf=(key,v,n)=>memo('a'+key+n,()=>{const {T}=D,o=new Float64Array(T).fill(NaN);for(let t=n-1;t<T;t++){let s=0;for(let i=t-n+1;i<=t;i++)s+=v[i];o[t]=s===s?Number((s/n).toFixed(12)):NaN;}return o;});
+// w 日变化（w=0 就是水平本身）在过去 252 天里的分位，和利差模型的“压力”同一种算法
+const rankOf=(key,w)=>memo('p'+key+w,()=>{const {T}=D,v=key==='bb'?D.bv:D.cv,c=new Float64Array(T).fill(NaN),o=new Float64Array(T).fill(NaN);
+  for(let t=w;t<T;t++)c[t]=w?Number((v[t]-v[t-w]).toFixed(9)):v[t];
+  for(let t=251;t<T;t++){let k=0,ok=c[t]===c[t];for(let i=t-251;ok&&i<=t;i++){if(c[i]!==c[i])ok=false;else if(c[i]<=c[t])k++;}if(ok)o[t]=k*100/252;}return o;});
+export function signalOf(s){return memo('s'+JSON.stringify(s),()=>{
+  const {T,dd52}=D,o=new Uint8Array(T);
+  if(s.kind==='ig'){const v=baa(),m=meanOf('baa',v,s.n);for(let t=0;t<T;t++)o[t]=v[t]>m[t]?1:0;return o;}
+  if(s.kind==='stress'){const r=rankOf('bb',0);for(let t=0;t<T;t++)o[t]=r[t]!==r[t]||r[t]>=s.thr?1:0;return o;}
+  const src=s.src==='both'?['ccc','bb']:[s.src],R=src.map(k=>rankOf(k,s.w)),sp=new Uint8Array(T);for(let t=0;t<T;t++)sp[t]=R.every(r=>r[t]>=s.thr)?1:0;
+  if(s.kind==='spike')return sp;
+  // 事件：满足条件的第一天报，距上一次满足条件不超过 cool 天的不再报
+  const v=s.src==='bb'?D.bv:D.cv,m=s.kind==='fall'?meanOf(s.src,v,10):null;let seen=-1e9,last=-1e9;
+  for(let t=0;t<T;t++){if(sp[t])seen=t;const on=s.kind==='high'?sp[t]&&dd52[t]>=-s.near/100:t-seen<s.look&&v[t]<m[t]&&m[t]<m[t-3]&&dd52[t]<=-s.dd/100;if(on){if(t-last>s.cool)o[t]=1;last=t;}}
+  return o;});}
 const rule=(cfg,id)=>cfg.rules.find(r=>r.id===id);
 // 把一份规则编译成数组形式
 function compile(cfg){
@@ -100,8 +123,10 @@ export function targets(cfg,knobs={},env={}){
   for(let t=0;t<T;t++){const v=sel[t]?vS[t]:vQ[t];if(v===v){rdy[t]=1;cap[t]=Math.min(K.cap.maxe,v===0?Infinity:K.cap.rb/v);const vq=vQ[t];capQ[t]=Math.min(K.cap.maxe,vq===0?Infinity:K.cap.rb/vq);}}
   const G=new Float64Array(T),gOn=new Uint8Array(T);for(let t=0;t<T;t++){G[t]=gate0[t];gOn[t]=gate0[t]<1-1e-12&&!rz[t]?1:0;}
   const heal=new Uint8Array(T);for(let t=0;t<T;t++)heal[t]=fall[t]&&up[t]?1:0;
-  const S={d,K,cfg,x,on,ord,sel,G,gOn,conf,fall,up,heal,cap,capQ,rdy};
-  const list=cfg.ensemble?(env.members??d.mem):[{sig:env.sig??d.sig,tri:env.tri??d.tri}];
+  const own=x.sig?(x.sig.kind==='conf'?conf:signalOf(x.sig)):null,sg=own&&env.shiftSig?shifted(own,env.shiftSig,cfg):own;
+  const S={d,K,cfg,x,on,ord,sel,G,gOn,conf,fall,up,heal,cap,capQ,rdy,sg};
+  const bit={top:32,gateTop:32,gateStress:128}[x.use],edit=m=>bit?{...m,sig:Int32Array.from(m.sig,(v,t)=>x.use==='top'?(sg[t]?v|bit:v):sg[t]?v:v&~bit)}:m;
+  const list=(cfg.ensemble?(env.members??d.mem):[{sig:env.sig??d.sig,tri:env.tri??d.tri}]).map(edit);
   return {S,mem:list.map((m,i)=>member(x.bbSets?{...S,...bbOwn(S,x.bbSets[i])}:S,m,env))};
 }
 // 第 10 版：每套各用各的 BB 均线、BB 短均线、斜率天数和 QQQ 短均线；引擎常数被扰动时按同样的比例缩放
@@ -110,25 +135,27 @@ function bbOwn(S,[L,s,k,q]){const {d,K}=S,{T,bv}=d,sc=(v,a,b,m)=>Math.max(m,Math
 function aboveOf(m,cfg,conf,d){const o=new Uint8Array(d.T);for(let t=0;t<d.T;t++)o[t]=(m.sig[t]&256)&&(!cfg.cccAboveBbConfirmEnabled||conf[t])?1:0;return o;}
 export function shifted(o,k,cfg){const d=D,a=d.dates.findIndex(x=>x>=cfg.start),b=d.dates.findLastIndex(x=>x<=cfg.end),n=b-a+1,r=o.slice();for(let t=a;t<=b;t++)r[t]=o[a+((t-a-k)%n+n)%n];return r;}
 function member(S,m,env){
-  const {d,cfg,x,on,ord,sel,G,gOn,conf,heal,cap,capQ,rdy}=S,{T,lev,bil}=d,sig=m.sig,tri=m.tri,gev=env.gev??d.gev,top=env.top??d.top,bot=env.bot??d.bot,sOff=d.seasonOff;
+  const {d,cfg,x,on,ord,sel,G,gOn,conf,heal,cap,capQ,rdy,sg}=S,{T,lev,bil}=d,sig=m.sig,tri=m.tri,gev=env.gev??d.gev,top=env.top??d.top,bot=x.use==='bottom'?sg:env.bot??d.bot,sOff=d.seasonOff;
   const r=Object.fromEntries(ord.map(id=>[id,on(id)])),hurt=on('season_hurt'),u=r.yellow?.unlock,B=cfg.baseExposure;
   const capOrd=x.capOrd??'legacy',capBot=x.capBot??'legacy',lift=new Set(x.lift??[]),release=cfg.cccStressBbReleaseEnabled,capOn=cfg.cccStressBlueLimitEnabled===true;
   const aboveCap=env.shiftAbove?shifted(aboveOf(m,cfg,conf,d),env.shiftAbove,cfg):null; // 错位对照：封顶用的转差日整体平移
-  const last={red:-1e9,red_ad:-1e9,blue:-1e9,ccc_top:-1e9,triangle:-1e9,gfsi:-1e9,gfsi_top:-1e9,ccc_bot:-1e9};let locked=false,blueN=0,stressLast=-1e9;
+  const last={red:-1e9,red_ad:-1e9,blue:-1e9,ccc_top:-1e9,triangle:-1e9,gfsi:-1e9,gfsi_top:-1e9,ccc_bot:-1e9,sg:-1e9};let locked=false,blueN=0,stressLast=-1e9;
   const exp=new Float64Array(T),w=new Float64Array(T),tool=new Int8Array(T).fill(-1),vs=new Int32Array(T),gs=new Int32Array(T),why=new Int8Array(T).fill(-1),capd=new Uint8Array(T),above=new Uint8Array(T);
+  const cut=x.use==='cut',capO=x.use==='cap',flat=x.use==='flat',deep=x.use==='deeper'; // 急升和扩散
   const isBottom=id=>id==='triangle'||id==='gfsi'||id==='ccc_bot';
   let t=0,raw=0,mask=0,stressBit=false,aboveBit=false,cred=null,stack=null;const A=[];
   const LD0=x.liftBy==='gate'?gOn:heal,LD=env.shiftLift?shifted(LD0,env.shiftLift,cfg):LD0,qa=x.qqqWhenAbove===true;let qOnly=false;
   const topDays=r.ccc_top?.days??0,canStack=r.ccc_top&&r.ccc_top.stackWithCredit!==false,lS=lift.has('stress'),lA=lift.has('above'),lT=lift.has('top'),bs=r.blue?.steps??10;
-  const act=id=>{switch(id){case 'yellow':return locked;case 'ccc_stress':return stressBit&&!(lS&&LD[t]);case 'ccc_above':return aboveBit&&!(lA&&LD[t]);
+  const act=id=>{switch(id){case 'yellow':return locked;case 'ccc_stress':return stressBit&&!(lS&&LD[t]);case 'ccc_above':return (aboveBit||(cut&&sg[t]===1))&&!(lA&&LD[t]);case 'gfsi_top':return t-last.gfsi_top<r.gfsi_top.days||(flat&&t-last.sg<x.days);
     case 'blue':return t-last.blue<40;case 'ccc_top':return t-last.ccc_top<topDays&&!(lT&&LD[t]);default:return t-last[id]<r[id].days;}};
+  const val=id=>deep&&id==='ccc_above'&&sg[t]===1?x.deep:r[id].value;
   const rawExp=id=>{if(id===null)return B;if(stack!==null&&(id==='ccc_top'||id===cred))return stack;
-    switch(id){case 'red':case 'red_ad':case 'yellow':case 'gfsi_top':return 0;case 'triangle':case 'gfsi':case 'ccc_bot':return r[id].value;case 'blue':return r.blue.value*Math.min(1,blueN/bs);default:return B*r[id].value;}};
+    switch(id){case 'red':case 'red_ad':case 'yellow':case 'gfsi_top':return 0;case 'triangle':case 'gfsi':case 'ccc_bot':return r[id].value;case 'blue':return r.blue.value*Math.min(1,blueN/bs);default:return B*val(id);}};
   const fin=id=>id==='blue'||isBottom(id);
   const ruleExp=id=>{const v=rawExp(id);return gOn[t]&&id!=='yellow'&&id!=='blue'&&!isBottom(id)&&v>0?v*G[t]:v;};
   const lim=(id,v)=>fin(id)?v:Math.max(-3,Math.min(3,v));
   // 封顶：legacy 只看压力（或 GFSI 限高）；above 看高于线且 BB 确认；aboveOrStress 两者
-  const capAct=id=>{const capState=x.capBy?.[id]??(fin(id)?capBot:capOrd);if(capState==='legacy')return stressBit||(cfg.gfsiAboveCapEnabled===true&&id==='gfsi'&&aboveBit&&!(stressLast>=last.gfsi));
+  const capAct=id=>{const capState=x.capBy?.[id]??(fin(id)?capBot:capOrd);if(capState==='legacy')return stressBit||(capO&&!fin(id)&&sg[t]===1)||(cfg.gfsiAboveCapEnabled===true&&id==='gfsi'&&aboveBit&&!(stressLast>=last.gfsi));
     const a=aboveCap?aboveCap[t]===1:aboveBit;
     if(capState==='before')return stressBit||(a&&!(stressLast>=last[id])); // 和 GFSI 限高同样的写法：信号以来还没出现过压力
     return capState==='above'?a:a||stressBit;};
@@ -137,13 +164,13 @@ function member(S,m,env){
   for(t=0;t<T;t++){
     raw=sig[t];mask=raw;if(cfg.cccAboveBbConfirmEnabled&&(raw&256)&&!conf[t])mask&=~256;
     if(mask&1)last.red=t;if(mask&2)last.red_ad=t;if(mask&4)last.blue=t;if(mask&32)last.ccc_top=t;
-    if(tri[t])last.triangle=t;if(gev[t])last.gfsi=t;if(top[t])last.gfsi_top=t;if(bot[t])last.ccc_bot=t;if(raw&128)stressLast=t;
+    if(tri[t])last.triangle=t;if(gev[t])last.gfsi=t;if(top[t])last.gfsi_top=t;if(bot[t])last.ccc_bot=t;if(flat&&sg[t])last.sg=t;if(raw&128)stressLast=t;
     if(raw&4)blueN++;if(t>=40&&(sig[t-40]&4))blueN--;
     if(r.yellow){if(mask&16)locked=true;else if(locked&&((u.blueEnabled&&(mask&4))||(u.tdcEnabled&&d.tdc[t]<u.tdcThreshold)||(u.priceEnabled&&d.dd52[t]>=-u.repairPct/100)))locked=false;}
     stressBit=(raw&128)!==0;aboveBit=(mask&256)!==0;above[t]=aboveBit?1:0;qOnly=qa&&(aboveCap?aboveCap[t]===1:aboveBit);
     A.length=0;for(const id of ord)if(act(id))A.push(id);
     cred=null;let topA=false,blue=false,base=null;for(const id of A){if(id==='ccc_top')topA=true;else if(cred===null&&(id==='ccc_stress'||id==='ccc_above'))cred=id;if(id==='blue')blue=true;else if(base===null)base=id;}
-    stack=topA&&cred!==null&&canStack?B*r.ccc_top.value*r[cred].value:null;
+    stack=topA&&cred!==null&&canStack?B*r.ccc_top.value*val(cred):null;
     let elig=true,win=null;
     if(blue){const bx=lim('blue',ruleExp('blue')),nx=lim(base,ruleExp(base)),be=cc?capped('blue',bx):bx,ne=cc?capped(base,nx):nx;elig=be+1e-12*Math.max(1,Math.abs(be),Math.abs(ne))>=ne;}
     for(const id of A)if(id!=='blue'||elig){win=id;break;}
