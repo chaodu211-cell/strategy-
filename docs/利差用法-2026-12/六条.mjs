@@ -1,6 +1,6 @@
 // 六条标准，全用快速引擎，抽样、挡位和算法与 scripts/robustness/check.mjs 相同。
 // 用法：node 六条.mjs ex|rv [版本号 …] [--tries N] [--shifts N]。不写版本号就跑全部候选；W=进程数，默认 4。四个进程时 Exeter 每版约 7 秒，River 约 40 秒。
-// 版数和错开次数按登记时的来：前十版 10 版、400 次，第 11 到 18 版 18 版、720 次。第 16 版要设环境变量 BAA10Y，见 结果.md。
+// 版数和错开次数按登记时的来：前十版 10 版、400 次，第 11 到 18 版 18 版、720 次，第 19 版 19 版、760 次。第 16 版要设环境变量 BAA10Y，见 结果.md。
 import {Worker,isMainThread,parentPort} from 'node:worker_threads';
 import * as F from './快速引擎.mjs';import {V,clone,settings,pick} from './候选.mjs';
 const {KNOBS,applyValues,jointDraws,grid}=await import('../../scripts/robustness/knobs.mjs');
@@ -19,14 +19,14 @@ function work({f,v,kind,from,to,shifts}){
   const cfg=cfgOf(f,v),cur=curOf(cfg),out=[];F.data();
   if(kind==='draw'){const dr=jointDraws(cur,{},DR,SEED,.2);for(let i=from;i<to;i++){const c=clone(cfg),e=applyValues(c,dr[i]);const r=F.go(c,e),s=F.summary(r);out.push({i,f:mini(s.full),A:s.A.sharpe,B:s.B.sharpe,k:F.scaled(r,SC)});}}
   if(kind==='scan'){const jobs=scanJobs(cfg,cur);for(let i=from;i<Math.min(to,jobs.length);i++){const [id,val]=jobs[i],c=clone(cfg);let e={};const x=EXTRA.find(k=>k.id===id);if(x)x.set(c,val);else e=applyValues(c,{[id]:val});out.push({i,id,v:val,f:mini(F.summary(F.go(c,e)).full)});}}
-  if(kind==='shift'){const n=F.data().dates.filter(d=>d>=cfg.start&&d<=cfg.end).length,D=F.data();for(let i=from;i<to;i++){const k=Math.round(n*(.03+.94*i/(shifts-1)));const env=late(v)?{shiftSig:k}:/^5 /.test(v)?{bot:F.shifted(D.bot,k,cfg)}:/^[67] /.test(v)?{shiftLift:k}:{shiftAbove:k};out.push({i,...mini(F.summary(F.go(cfg,{},env)).full)});}}
+  if(kind==='shift'){const n=F.data().dates.filter(d=>d>=cfg.start&&d<=cfg.end).length,D=F.data();for(let i=from;i<to;i++){const k=Math.round(n*(.03+.94*i/(shifts-1)));const env=late(v)?{shiftSig:k}:/^5 /.test(v)?{bot:F.shifted(D.bot,k,cfg)}:/^([67]|19) /.test(v)?{shiftLift:k}:{shiftAbove:k};out.push({i,...mini(F.summary(F.go(cfg,{},env)).full)});}}
   return out;
 }
 function scanJobs(cfg,cur){const j=[];for(const k of KNOBS)if(k.id in cur)for(const v of grid(k,cur[k.id],.2))j.push([k.id,v]);for(const k of EXTRA){const b=k.get(cfg);if(b!==undefined)for(const v of k.vals??grid(k,b,.2))j.push([k.id,v]);}return j;}
 if(!isMainThread){parentPort.on('message',m=>{try{parentPort.postMessage({id:m.id,out:work(m)});}catch(e){parentPort.postMessage({id:m.id,err:String(e.stack)});}});}
 else{
   const a=process.argv.slice(2),opt=k=>{const i=a.indexOf('--'+k);return i<0?undefined:a.splice(i,2)[1];};
-  const oT=opt('tries'),oS=opt('shifts'),tries=v=>+(oT??(late(v)?18:10)),shifts=v=>+(oS??(late(v)?720:400)),goal='sharpe',f=a[0],vs=pick(f,a.slice(1)),only=v=>!/^10 /.test(v); // 第 10 版没有新开信号，第 6 条不适用
+  const oT=opt('tries'),oS=opt('shifts'),tries=v=>+(oT??(late(v)?18:/^19 /.test(v)?19:10)),shifts=v=>+(oS??(late(v)?720:/^19 /.test(v)?760:400)),goal='sharpe',f=a[0],vs=pick(f,a.slice(1)),only=v=>!/^10 /.test(v); // 第 10 版没有新开信号，第 6 条不适用
   const ws=Array.from({length:+(process.env.W??4)},()=>new Worker(new URL(import.meta.url)));
   const q=[],res={};
   for(const v of ['现役',...vs]){res[v]={draw:[],scan:[],shift:[]};
@@ -40,7 +40,7 @@ else{
   const cb=cliffs(B,bs.full.mdd);
   for(const v of vs){const r=res[v],cfg=cfgOf(f,v),s=F.summary(F.go(cfg)),cc=cliffs(r,s.full.mdd),cur=curOf(cfg),cb0=curOf(cfgOf(f,'现役'));
     const sr=sameRisk(B.draw.map(d=>d.k),r.draw.map(d=>d.k),SC),fl=Math.max(bs.full.mdd,-.374)-.035;
-    const OWN=late(v)?EXTRA.filter(k=>k.get(cfg)!==undefined).map(k=>k.id):/^5 /.test(v)?['ccc_bot.value','ccc_bot.days']:['engine.cap.rb','engine.cap.w','engine.cap.maxe'];
+    const OWN=late(v)?EXTRA.filter(k=>k.get(cfg)!==undefined).map(k=>k.id):/^19 /.test(v)?['ccc_top.value','ccc_top.days']:/^5 /.test(v)?['ccc_bot.value','ccc_bot.days']:['engine.cap.rb','engine.cap.w','engine.cap.maxe'];
     const own=OWN.filter(i=>cc[i]).map(i=>({i,...cc[i]})),nc=Object.entries(cc).filter(([i,k])=>!OWN.includes(i)&&k.cliff&&(!cb[i]?.cliff||k.w<cb[i].w-.01)).map(([i,k])=>`${i}@${k.at} ${P(k.w)}`);
     const g=goal==='mdd'?'mdd':'sharpe',tail=mc(r).filter(x=>x<-.5).length/DR,real=s.full[g],pv=(1+r.shift.filter(x=>(g==='mdd'?x.m:x.s)>=real-1e-12).length)/(r.shift.length+1);
     const c=[sr.gain!==null&&sr.gain>1e-9,s.full.mdd>=fl-1e-9,own.every(k=>k.w>=bs.full.mdd-.065-1e-9)&&!nc.length,s.A[g]>bs.A[g]+1e-9&&s.B[g]>bs.B[g]+1e-9,tail<=.05,!only(v)||pv<=.05/tries(v)];

@@ -1,4 +1,4 @@
-// 在网站引擎源码的副本上把十八种用法各写一遍，与快速引擎逐日核对。不改 public/ 里的文件。
+// 在网站引擎源码的副本上把十九种用法各写一遍，与快速引擎逐日核对。不改 public/ 里的文件。
 // 用法：node 核对.mjs ex|rv [版本号 …] [--draws N]。不写版本号就全部核对，Exeter 约 7 秒，River 约 70 秒；--draws 再随机挪动 N 组规则参数（±20%）各比一次。
 // 急升和扩散的信号也在这里另算一遍，不用快速引擎里的函数。
 import {readFileSync} from 'node:fs';import vm from 'node:vm';
@@ -29,7 +29,7 @@ rep("  function resolveTarget(data,cfg,t,last,explain=false){",`  const CUTS=['c
     return {testQw:q,bbReadings:data.bbReadings.map((r,t)=>{const l=mean(t,L),m=S[t],p=S[t-k];return {...r,ma200:l,ma10:m,confirmed:l===null||r.value>l,falling:m!==null&&Number.isFinite(p)&&r.value<m&&m<p};})};
   }
   function resolveTarget(data,cfg,t,last,explain=false){`);
-rep("}).filter(r=>r.active&&r.action!=='ignore').sort(","}).filter(r=>r.active&&r.action!=='ignore'&&!(CUTS.includes(r.id)&&cutsLifted(data,cfg,t))).sort(");
+rep("}).filter(r=>r.active&&r.action!=='ignore').sort(","}).filter(r=>r.active&&r.action!=='ignore'&&!(CUTS.includes(r.id)&&cutsLifted(data,cfg,t))&&!(cfg.testTop&&r.id==='ccc_top'&&!(data.signals[t]&ABOVE_MASK))).sort(");
 rep("cfg.gfsiAboveCapEnabled===true&&r?.id===GFSI.id&&!!(mask&ABOVE_MASK)&&!stressSinceGfsi(data,r,t)).exposure:x;","extraCap(data,cfg,t,mask,r)).exposure:x;");
 rep("const gfsiAbove=cfg.gfsiAboveCapEnabled===true&&winner?.id===GFSI.id&&!!(mask&ABOVE_MASK)&&!stressSinceGfsi(data,winner,t);","const gfsiAbove=extraCap(data,cfg,t,mask,winner);");
 rep("const stress=!!(data.signals[t]&(1<<7)),active=stress||gfsiAbove;","const stress=!!(data.signals[t]&(1<<7))&&!cfg.testCap?.noStress,active=stress||gfsiAbove;");
@@ -70,6 +70,7 @@ const P={
   '16 扩散到投资级再减':c=>{c.testUse='deeper';c.testSig=d=>{const v=onDays(d,baa());return v.map((x,t)=>t>=199&&x>avg(v,t,200));};},
   '17 见顶要BB确认':c=>{c.testUse='gateTop';c.testSig=d=>{const v=onDays(d,bbObs());return v.map((x,t)=>{const m=avg(v,t,200);return m===null||x>m;});};},
   '18 压力要BB确认':c=>{c.testUse='gateStress';c.testSig=d=>{const v=onDays(d,bbObs());return v.map((x,t)=>{const p=share(v,t);return p===null||p>=95;});};},
+  '19 见顶回到均线下就恢复':c=>{c.testTop=true;},
 };
 // 信号另算：利差取前一个交易日的读数；急升 = w 日变化在过去 252 个变化里 ≤ 当天的占到 95% 以上
 const R9=x=>Math.round(x*1e9)/1e9,ccc=d=>d.dates.map((_,t)=>d.readings[t]?.[2]??null);

@@ -9,7 +9,8 @@
 //   sig + use：急升和扩散（第 11 版起）。sig 是哪串信号，见 signalOf；use 是拿它做什么：
 //     cut 当天算“高于线”减仓 | cap 当天普通多头封顶 | flat 之后 days 天普通多头清仓 | top 也算见顶预警 | bottom 当抄底信号
 //     deeper 高于线减仓改用 deep | gateTop / gateStress 不在这些日子的见顶 / 压力作废
-// 错开日期的对照走 env：shiftAbove（转差日）、shiftLift（减仓不生效的日子）、bot（见底日）、shiftSig（sig 那串信号）。
+//   topRel：{k,once}，CCC 连续 k 天不高于自己的均线，见顶减仓就先不生效；once 为真时这次预警直接作废，否则重新站上又恢复
+// 错开日期的对照走 env：shiftAbove（转差日）、shiftLift（减仓不生效的日子，含 topRel）、bot（见底日）、shiftSig（sig 那串信号）。
 import {readFileSync} from 'node:fs';
 const read=f=>JSON.parse(readFileSync(new URL('../../'+f,import.meta.url),'utf8'));
 const ORDER=['red','red_ad','blue','blue_soft','yellow','ccc_top','ccc_bot','ccc_stress','ccc_above','triangle','gfsi','breadth','gfsi_top','rev_accel','season','season_hurt'];
@@ -134,6 +135,7 @@ function bbOwn(S,[L,s,k,q]){const {d,K}=S,{T,bv}=d,sc=(v,a,b,m)=>Math.max(m,Math
   return memo('b'+[l,h,z,w],()=>{const a=bbMean(l),b=bbMean(h),up=upOf(w),conf=new Uint8Array(T),heal=new Uint8Array(T);for(let t=0;t<T;t++){conf[t]=a[t]!==a[t]||bv[t]>a[t]?1:0;const p=t-z>=0?b[t-z]:NaN;heal[t]=b[t]===b[t]&&p===p&&bv[t]<b[t]&&b[t]<p&&up[t]?1:0;}return {conf,heal};});}
 function aboveOf(m,cfg,conf,d){const o=new Uint8Array(d.T);for(let t=0;t<d.T;t++)o[t]=(m.sig[t]&256)&&(!cfg.cccAboveBbConfirmEnabled||conf[t])?1:0;return o;}
 export function shifted(o,k,cfg){const d=D,a=d.dates.findIndex(x=>x>=cfg.start),b=d.dates.findLastIndex(x=>x<=cfg.end),n=b-a+1,r=o.slice();for(let t=a;t<=b;t++)r[t]=o[a+((t-a-k)%n+n)%n];return r;}
+function relOf(m,{k,once},T){const o=new Uint8Array(T);let run=0,dead=false;for(let t=0;t<T;t++){const s=m.sig[t];if(s&32)dead=false;run=s&256?0:run+1;if(run>=k)dead=true;o[t]=(once?dead:run>=k)?1:0;}return o;}
 function member(S,m,env){
   const {d,cfg,x,on,ord,sel,G,gOn,conf,heal,cap,capQ,rdy,sg}=S,{T,lev,bil}=d,sig=m.sig,tri=m.tri,gev=env.gev??d.gev,top=env.top??d.top,bot=x.use==='bottom'?sg:env.bot??d.bot,sOff=d.seasonOff;
   const r=Object.fromEntries(ord.map(id=>[id,on(id)])),hurt=on('season_hurt'),u=r.yellow?.unlock,B=cfg.baseExposure;
@@ -145,9 +147,10 @@ function member(S,m,env){
   const isBottom=id=>id==='triangle'||id==='gfsi'||id==='ccc_bot';
   let t=0,raw=0,mask=0,stressBit=false,aboveBit=false,cred=null,stack=null;const A=[];
   const LD0=x.liftBy==='gate'?gOn:heal,LD=env.shiftLift?shifted(LD0,env.shiftLift,cfg):LD0,qa=x.qqqWhenAbove===true;let qOnly=false;
+  const TR0=x.topRel?relOf(m,x.topRel,T):null,TR=TR0&&env.shiftLift?shifted(TR0,env.shiftLift,cfg):TR0;
   const topDays=r.ccc_top?.days??0,canStack=r.ccc_top&&r.ccc_top.stackWithCredit!==false,lS=lift.has('stress'),lA=lift.has('above'),lT=lift.has('top'),bs=r.blue?.steps??10;
   const act=id=>{switch(id){case 'yellow':return locked;case 'ccc_stress':return stressBit&&!(lS&&LD[t]);case 'ccc_above':return (aboveBit||(cut&&sg[t]===1))&&!(lA&&LD[t]);case 'gfsi_top':return t-last.gfsi_top<r.gfsi_top.days||(flat&&t-last.sg<x.days);
-    case 'blue':return t-last.blue<40;case 'ccc_top':return t-last.ccc_top<topDays&&!(lT&&LD[t]);default:return t-last[id]<r[id].days;}};
+    case 'blue':return t-last.blue<40;case 'ccc_top':return t-last.ccc_top<topDays&&!(lT&&LD[t])&&!(TR&&TR[t]);default:return t-last[id]<r[id].days;}};
   const val=id=>deep&&id==='ccc_above'&&sg[t]===1?x.deep:r[id].value;
   const rawExp=id=>{if(id===null)return B;if(stack!==null&&(id==='ccc_top'||id===cred))return stack;
     switch(id){case 'red':case 'red_ad':case 'yellow':case 'gfsi_top':return 0;case 'triangle':case 'gfsi':case 'ccc_bot':return r[id].value;case 'blue':return r.blue.value*Math.min(1,blueN/bs);default:return B*val(id);}};

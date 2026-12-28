@@ -1,4 +1,4 @@
-// 现役设置和十八种候选用法。每个候选是一个函数：拿到现役设置的副本，改成候选。
+// 现役设置和十九种候选用法。每个候选是一个函数：拿到现役设置的副本，改成候选。
 import {readFileSync} from 'node:fs';
 export const clone=x=>structuredClone(x);
 const REG={ex:'custom-exeter-gfsi-top-2',rv:'custom-exeter-river-hurt'};
@@ -33,7 +33,10 @@ export const V={
   '16 扩散到投资级再减':c=>X(c,{sig:{kind:'ig',n:200},use:'deeper',deep:.25}),
   '17 见顶要BB确认':c=>X(c,{sig:{kind:'conf'},use:'gateTop'}),
   '18 压力要BB确认':c=>X(c,{sig:{kind:'stress',thr:95},use:'gateStress'}),
+  // 第四轮：见顶减仓按信用状况恢复
+  '19 见顶回到均线下就恢复':c=>X(c,{topRel:{k:1,once:false}}),
   // 对照，不是候选
+  't 去掉见顶':c=>{rule(c,'ccc_top').action='ignore';return c;},
   'a 去掉三条减仓':noCuts,
   'b 去掉封顶':noCap,
   'c 利差规则全去掉':c=>Object.assign(noCap(noCuts(c)),{cccAboveBbConfirmEnabled:false}),
