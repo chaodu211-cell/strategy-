@@ -27,6 +27,29 @@
     const [symbol,w]=eq[0],g=point.nav/previous.nav,ret=(g-1)/w,after=w*(1+ret)/g;
     return {symbol,ret,weights:{[symbol]:after,BIL:1-after},gap:(point.weights?.[symbol]??0)-after};
   }
+  // 仓位变动分类：按调仓前（估算）到调仓后的底层敞口判断。空头按仓位大小算，做空加大也是加仓。
+  const MOVES=Object.freeze({add:{label:'加仓',color:'#2f6f9f'},reduce:{label:'减仓',color:'#c48a10'},flat:{label:'清仓',color:'#9c2f3f'},swap:{label:'换仓',color:'#5f6f66'}});
+  function move(point,previous){
+    if(!point.rebalanced||!previous)return null;
+    const before=(preTrade(point,previous)??previous).weights,a=exposure(before).value,b=exposure(point.weights).value,zero=x=>Math.abs(x)<1e-6;
+    const held=w=>Object.entries(w||{}).filter(([k,v])=>k!=='BIL'&&Math.abs(v)>1e-8).map(([k])=>k).sort().join();
+    const make=(kind,label=MOVES[kind].label)=>({kind,label});
+    if(zero(b))return zero(a)?make('swap','调仓'):make('flat',a<0?'清仓（空头）':'清仓');
+    if(a*b<0&&!zero(a))return make('swap',b>0?'空翻多':'多翻空');
+    const swapped=!zero(a)&&held(before)!==held(point.weights),d=Math.abs(b)-Math.abs(a);
+    if(swapped&&Math.abs(d)<=0.02)return make('swap','换标的');
+    if(zero(d))return make('swap','调仓');
+    const kind=d>0?'add':'reduce',notes=[b<0&&'空头',swapped&&'换标的'].filter(Boolean).join('，');
+    return make(kind,MOVES[kind].label+(notes?`（${notes}）`:''));
+  }
+  // 图标与历史回测图一致：圈加号、圈减号、向下三角；菱形表示换标的或多空反转。
+  function moveShape(kind,x,y){
+    const c=MOVES[kind].color;
+    if(kind==='flat')return `<path d="M${x-6.5},${y-5.5} h13 l-6.5,12 z" fill="${c}" stroke="#fff" stroke-width="1"/>`;
+    if(kind==='swap')return `<path d="M${x},${y-6} l6,6 l-6,6 l-6,-6 z" fill="#fff" stroke="${c}" stroke-width="2"/>`;
+    return `<circle cx="${x}" cy="${y}" r="6" fill="#fff" stroke="${c}" stroke-width="1.8"/><path d="M${x-3},${y} h6${kind==='add'?` M${x},${y-3} v6`:''}" fill="none" stroke="${c}" stroke-width="1.8"/>`;
+  }
+  const moveIcon=kind=>`<svg class="move-icon" viewBox="0 0 16 16" aria-hidden="true">${moveShape(kind,8,8)}</svg>`;
   // 断更时第一条是断更说明，不是规则。
   const ruleReasons=point=>(point.reasons||[]).slice(point.provisional?1:0);
   // 一个点位所执行目标的要点，用于比较两次调仓。
@@ -193,8 +216,9 @@
       :`目标 ${num(target)}×，实际 ${num(x.value)}×，资金权重偏离未超过 ${num(band*100)} 个百分点的再平衡带，所以没有调仓。`)
       +(lastTradePoint?`实际持仓来自 ${lastTradePoint.date} 的调仓（${weightText(lastTradePoint.weights)}），之后随价格漂移。`:''):'';
     let html=`<div class="px-summary"><p>${drifting?'目标':'持有'} ${drifting?`<b>${num(target)}× ${x.underlying}</b>底层敞口，实际持有 <b>${esc(weightText(point.weights))}</b>（约 ${num(x.value)}×）。`:`<b>${esc(weightText(point.weights))}</b>，约 <b>${num(x.value)}× ${x.underlying}</b>底层敞口。`}</p>${drift?`<p class="px-meta">${esc(drift)}</p>`:''}<p>仓位来由：${esc(reason)}。</p><p class="px-meta">${point.replayed?'历史回放 · ':''}信号日 ${esc(point.signalDate||'待首个完整收盘')} · ${esc(traded)}</p></div>`;
-    if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>◇ 仓位变动原因</b>${(point.ensemble&&ensembleChange(point,lastTrade,{band,previous})?.replace(/^/,outageChange(point,lastTrade.point)?`<p>${esc(outageChange(point,lastTrade.point))}。</p>`:''))||`<p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p>`}</div>`;
-    else if(point.rebalanced)html+=`<div class="px-change"><b>◇ 仓位变动原因</b><p>样本外区间的首次调仓：按信号日 ${esc(point.signalDate)} 的目标建立仓位。</p></div>`;
+    const moved=move(point,previous),movedTitle=`${moved?`${moveIcon(moved.kind)}${esc(moved.label)} · `:''}仓位变动原因`;
+    if(point.rebalanced&&lastTrade)html+=`<div class="px-change"><b>${movedTitle}</b>${(point.ensemble&&ensembleChange(point,lastTrade,{band,previous})?.replace(/^/,outageChange(point,lastTrade.point)?`<p>${esc(outageChange(point,lastTrade.point))}。</p>`:''))||`<p>${esc(changeReason(point,lastTrade,{isCustom,band,previous}))}</p>`}</div>`;
+    else if(point.rebalanced)html+=`<div class="px-change"><b>${movedTitle}</b><p>样本外区间的首次调仓：按信号日 ${esc(point.signalDate)} 的目标建立仓位。</p></div>`;
     if(parts.nodes.length>1)html+=chain(drifting?[...parts.nodes.slice(0,-1),{...parts.nodes.at(-1),label:'目标 · '+parts.nodes.at(-1).label},{label:'实际持仓',value:num(x.value)+'×',held:true}]:parts.nodes);
     html+=group(point.ensemble?'16 套各自的结果':'决定仓位的规则',parts.used)+group('同时生效但未采用',parts.skipped);
     if(parts.context.length)html+=group(point.ensemble?'对各套都一样的部分':'背景状态（不改变本次仓位）',card(point.ensemble?'选品、闸门与 BB 读数':'其他规则的当前状态',parts.context.join(' '),'','muted'));
@@ -209,5 +233,5 @@
     return full.replace(/^与上次调仓后的目标（[^）]*）相比：/,'').replace(/。(调仓前|资金权重偏离)[^]*$/,'');
   }
   const comparable=(point,isCustom)=>isCustom?!!point.state:describe(point,false).target!==null;
-  root.PositionExplain=Object.freeze({render,exposure,weightText,changeReason,shortReason,comparable,preTrade});
+  root.PositionExplain=Object.freeze({render,exposure,weightText,changeReason,shortReason,comparable,preTrade,MOVES,move,moveShape,moveIcon});
 })(typeof window!=='undefined'?window:globalThis);

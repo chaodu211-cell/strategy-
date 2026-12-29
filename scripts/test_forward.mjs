@@ -28,6 +28,7 @@ import './test_custom_tooltip.mjs';
 import './test_custom_registration.mjs';
 import './test_public_assets.mjs';
 import './test_strategy_details.mjs';
+import './test_position_moves.mjs';
 const state={startDate:'2026-10-27',strategies:[{id:'test',name:'test',band:.05,lastDate:null,amounts:{BIL:1},pending:null,points:[]}]};
 const mk=(date,q,b=100)=>({date,closeAt:date+'T20:00:00Z',prices:{QQQ:q,BIL:b},tradable:{QQQ:true},costs:{QQQ:.001,BIL:.0001}});
 const rows=[mk('2026-10-27',100),mk('2026-10-28',110),mk('2026-10-29',121),mk('2026-10-30',133.1)];

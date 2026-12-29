@@ -31,22 +31,39 @@
       html+=`<path d="${path}" fill="none" stroke="${color}" stroke-width="3"${replayed?' stroke-dasharray="5 4"':''}/>`;
     }
     html+=series.map(p=>`<circle cx="${X(p.date)}" cy="${Y(p.nav)}" r="${series.length===1?5:2}" fill="${color}"/>`).join('');
-    const size=5.5;
-    html+=series.map((p,i)=>i>0&&p.rebalanced?`<path class="forward-trade focus" d="M${X(p.date)},${Y(p.nav)-size} l${size},${size} l-${size},${size} l-${size},-${size} z" fill="#fff" stroke="${color}" stroke-width="2"><title>${esc(strategy.name)} ${p.date} 调仓：${esc(weightText(series[i-1].weights))} → ${esc(weightText(p.weights))}</title></path>`:'').join('');
-    html+=`<line x1="${X(dates[index])}" x2="${X(dates[index])}" y1="32" y2="282" stroke="#89968f" stroke-dasharray="4 5"/><text x="70" y="310" fill="#76827d" font-size="12">${dates[0]}</text><text x="940" y="310" text-anchor="end" fill="#76827d" font-size="12">${dates.at(-1)}</text>`;
-    svg.innerHTML=html;svg.setAttribute('aria-label',`从${dates[0]}开始的策略净值。当前查看${dates[index]}；方向键选择交易日。`);
+    const zoom=window.innerWidth<600?1.6:1;   // 手机上整张图缩小，图标相应放大
+    const moves=series.map((p,i)=>i?PositionExplain.move(p,series[i-1]):null);
+    html+=series.map((p,i)=>moves[i]?`<g class="forward-trade" data-move="${moves[i].kind}"><g transform="translate(${X(p.date)} ${Y(p.nav)}) scale(${zoom})">${PositionExplain.moveShape(moves[i].kind,0,0)}</g><title>${esc(strategy.name)} ${p.date} ${esc(moves[i].label)}：${esc(weightText(series[i-1].weights))} → ${esc(weightText(p.weights))}</title></g>`:'').join('');
+    // 每日收盘的底层敞口，与净值共用日期轴；调仓日用变动类型的颜色。
+    const exposures=series.map(p=>PositionExplain.exposure(p.weights).value),barTop=335,barBottom=450;
+    const top=Math.max(1,Math.ceil(Math.max(...exposures)-1e-9)),bottom=Math.min(0,Math.floor(Math.min(...exposures)+1e-9));
+    const E=v=>barBottom-(v-bottom)/(top-bottom)*(barBottom-barTop),width=Math.max(1,Math.min(14,870/Math.max(1,dates.length-1)*.7));
+    html+=`<text x="70" y="318" fill="#76827d" font-size="12">每日收盘底层敞口（倍，负数为做空）</text>`;
+    for(let v=bottom;v<=top;v++)html+=`<line x1="70" y1="${E(v)}" x2="940" y2="${E(v)}" stroke="${v?'#e5e9e6':'#aab5af'}"/><text x="57" y="${E(v)+4}" text-anchor="end" fill="#76827d" font-size="12">${v}×</text>`;
+    html+=series.map((p,i)=>{
+      const v=exposures[i],kind=moves[i]?.kind;
+      // 清仓后敞口为零，柱子没有高度，在零线上留一个短标记。
+      const flat=kind==='flat',h=flat?4:Math.abs(E(v)-E(0));
+      return `<rect class="forward-exposure" data-exposure="${v.toFixed(4)}" x="${X(p.date)-width/2}" y="${flat?E(0)-2:Math.min(E(v),E(0))}" width="${width}" height="${h}" rx="${Math.min(2,h/2)}" fill="${kind?PositionExplain.MOVES[kind].color:'#b9cbc2'}"><title>${esc(p.date)} 底层敞口 ${v.toFixed(2)}×${moves[i]?' · '+esc(moves[i].label):''}</title></rect>`;
+    }).join('');
+    html+=`<line x1="${X(dates[index])}" x2="${X(dates[index])}" y1="32" y2="${barBottom}" stroke="#89968f" stroke-dasharray="4 5"/><text x="70" y="478" fill="#76827d" font-size="12">${dates[0]}</text><text x="940" y="478" text-anchor="end" fill="#76827d" font-size="12">${dates.at(-1)}</text>`;
+    svg.innerHTML=html;svg.setAttribute('aria-label',`从${dates[0]}开始的策略净值和每日底层敞口。当前查看${dates[index]}；方向键选择交易日。`);
     const point=series[index],opts={isCustom:true,band:strategy.configSnapshot.band??0.05};
-    $('#forward-detail').innerHTML=`<div class="forward-detail-heading"><strong>${esc(strategy.name)} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)}</span></div>`+
+    $('#forward-detail').innerHTML=`<div class="forward-detail-heading"><strong>${esc(strategy.name)} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)} · 底层敞口 ${exposures[index].toFixed(2)}×</span></div>`+
       PositionExplain.render(point,series[index-1],{...opts,config:strategy.configSnapshot,lastTrade:refBefore(series,index,true),
         lastTradePoint:series.slice(1,index).findLast(p=>p.rebalanced)});
     $('#forward-date').textContent=point.date;
     const trades=series.flatMap((p,i)=>{
       if(i===0||!p.rebalanced)return [];
       const previous=series[i-1],pre=PositionExplain.preTrade(p,previous);
-      return [{p,prev:pre??previous,why:PositionExplain.shortReason(p,refBefore(series,i,true),{...opts,previous})}];
+      return [{p,move:moves[i],prev:pre??previous,why:PositionExplain.shortReason(p,refBefore(series,i,true),{...opts,previous})}];
     });
+    $('#forward-legend').innerHTML=Object.entries(PositionExplain.MOVES).map(([kind,{label}])=>{
+      const count=moves.filter(m=>m?.kind===kind).length;
+      return kind==='swap'&&!count?'':`<span>${PositionExplain.moveIcon(kind)}${kind==='swap'?'换标的／多空反转':label} ${count} 次</span>`;
+    }).join('')+'<span class="forward-legend-note">下方柱子：调仓日用对应颜色，未调仓日为浅绿色</span>';
     const host=$('#forward-trades');
-    if(host)host.innerHTML=`<p class="forward-meta"><b>${esc(strategy.name)}</b> 自 ${esc(series[0]?.date??'')} 起 ${trades.length} 次仓位变动（图中 ◇ 标记）。</p>`+(trades.length?`<div class="table-scroll"><table><thead><tr><th>成交日</th><th>信号日</th><th>调仓前（估算）</th><th>调仓后</th><th>变动原因</th></tr></thead><tbody>${trades.reverse().map(({p,prev,why})=>`<tr><td>${esc(p.date)}</td><td>${esc(p.signalDate||'—')}</td><td>${esc(weightText(prev.weights))}</td><td><strong>${esc(weightText(p.weights))}</strong></td><td>${esc(why||p.state||'')}</td></tr>`).join('')}</tbody></table></div>`:'');
+    if(host)host.innerHTML=`<p class="forward-meta"><b>${esc(strategy.name)}</b> 自 ${esc(series[0]?.date??'')} 起 ${trades.length} 次仓位变动。</p>`+(trades.length?`<div class="table-scroll"><table><thead><tr><th>成交日</th><th>信号日</th><th>变动</th><th>调仓前（估算）</th><th>调仓后</th><th>变动原因</th></tr></thead><tbody>${trades.reverse().map(({p,move,prev,why})=>`<tr><td>${esc(p.date)}</td><td>${esc(p.signalDate||'—')}</td><td class="forward-move">${PositionExplain.moveIcon(move.kind)}${esc(move.label)}</td><td>${esc(weightText(prev.weights))}</td><td><strong>${esc(weightText(p.weights))}</strong></td><td>${esc(why||p.state||'')}</td></tr>`).join('')}</tbody></table></div>`:'');
   }
   function registrationPanel(){
     const current=strategy,host=$('#forward-registration');
