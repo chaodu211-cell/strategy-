@@ -719,6 +719,12 @@ async function refreshLive() {
     customExtension=payload.customHistory??customExtension;
     latestVix=payload.vixTermRelease??latestVix;
     UPSTREAM=payload.upstream??UPSTREAM;
+    // 样本外图用的 QQQ 复权走势：研究终点净值接上逐日续算。
+    const research=payload.researchHistory,base=DATA.benchmark?.history?.at(-1);
+    if(research?.dates?.length&&base?.date===research.baseEnd){
+      window.QQQ_HISTORY=Object.fromEntries([[base.date,base.nav],...research.dates.map((date,i)=>[date,research.benchmark[i]])]);
+      document.dispatchEvent(new Event('qqq-history'));
+    }
     $('#loading-error').hidden=true;
     try{localStorage.setItem('dual-model-last-verified',JSON.stringify({schema:1,data:DATA,monitor:MONITOR}));}catch{}
     init();

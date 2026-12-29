@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   const $=s=>document.querySelector(s),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const color='#27755d';
+  const color='#27755d',qqqColor='#7d8794';
   let strategy=null,series=[],index=0,PAYLOAD=null;
   // The chosen strategy lives in the address, so a link or a reload opens the same one.
   let selectedId=new URLSearchParams(location.search).get('strategy');
@@ -18,11 +18,15 @@
     if(!strategy)return;
     const dates=series.map(p=>p.date);
     index=Math.max(0,Math.min(dates.length-1,index));
-    const values=series.map(p=>p.nav);
+    // QQQ 与策略同一天归一为 1，共用一条净值轴；还没读到行情的日子不画。
+    const quotes=window.QQQ_HISTORY??{},quoteBase=quotes[dates[0]]/series[0].nav;
+    const qqq=quoteBase>0?series.filter(p=>quotes[p.date]>0).map(p=>({date:p.date,nav:quotes[p.date]/quoteBase})):[];
+    const values=[...series,...qqq].map(p=>p.nav);
     let lo=Math.min(.99,...values),hi=Math.max(1.01,...values);
     const pad=(hi-lo)*.12;lo-=pad;hi+=pad;
     const X=d=>dates.length===1?530:70+dates.indexOf(d)/(dates.length-1)*870,Y=v=>275-(v-lo)/(hi-lo)*235;
     let html='';for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4,y=Y(v);html+=`<line x1="70" y1="${y}" x2="940" y2="${y}" stroke="#e5e9e6"/><text x="57" y="${y+4}" text-anchor="end" fill="#76827d" font-size="12">${v.toFixed(3)}</text>`;}
+    if(qqq.length>1)html+=`<path class="forward-qqq" d="${qqq.map((p,i)=>(i?'L':'M')+X(p.date)+','+Y(p.nav)).join(' ')}" fill="none" stroke="${qqqColor}" stroke-width="2"/>`;
     const lastReplay=series.findLastIndex(p=>p.replayed);
     const segments=lastReplay<0?[[series,false]]:[[series.slice(0,lastReplay+1),true],[series.slice(lastReplay),false]];
     for(const [segment,replayed] of segments){
@@ -47,9 +51,10 @@
       return `<rect class="forward-exposure" data-exposure="${v.toFixed(4)}" x="${X(p.date)-width/2}" y="${flat?E(0)-2:Math.min(E(v),E(0))}" width="${width}" height="${h}" rx="${Math.min(2,h/2)}" fill="${kind?PositionExplain.MOVES[kind].color:'#b9cbc2'}"><title>${esc(p.date)} 底层敞口 ${v.toFixed(2)}×${moves[i]?' · '+esc(moves[i].label):''}</title></rect>`;
     }).join('');
     html+=`<line x1="${X(dates[index])}" x2="${X(dates[index])}" y1="32" y2="${barBottom}" stroke="#89968f" stroke-dasharray="4 5"/><text x="70" y="478" fill="#76827d" font-size="12">${dates[0]}</text><text x="940" y="478" text-anchor="end" fill="#76827d" font-size="12">${dates.at(-1)}</text>`;
-    svg.innerHTML=html;svg.setAttribute('aria-label',`从${dates[0]}开始的策略净值和每日底层敞口。当前查看${dates[index]}；方向键选择交易日。`);
+    svg.innerHTML=html;svg.setAttribute('aria-label',`从${dates[0]}开始的策略净值、QQQ 走势和每日底层敞口。当前查看${dates[index]}；方向键选择交易日。`);
+    const quote=qqq.find(p=>p.date===dates[index]);
     const point=series[index],opts={isCustom:true,band:strategy.configSnapshot.band??0.05};
-    $('#forward-detail').innerHTML=`<div class="forward-detail-heading"><strong>${esc(strategy.name)} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)} · 底层敞口 ${exposures[index].toFixed(2)}×</span></div>`+
+    $('#forward-detail').innerHTML=`<div class="forward-detail-heading"><strong>${esc(strategy.name)} · ${esc(point.date)}</strong><span>净值 ${point.nav.toFixed(6)}${quote?` · QQQ ${quote.nav.toFixed(4)}`:''} · 底层敞口 ${exposures[index].toFixed(2)}×</span></div>`+
       PositionExplain.render(point,series[index-1],{...opts,config:strategy.configSnapshot,lastTrade:refBefore(series,index,true),
         lastTradePoint:series.slice(1,index).findLast(p=>p.rebalanced)});
     $('#forward-date').textContent=point.date;
@@ -58,7 +63,7 @@
       const previous=series[i-1],pre=PositionExplain.preTrade(p,previous);
       return [{p,move:moves[i],prev:pre??previous,why:PositionExplain.shortReason(p,refBefore(series,i,true),{...opts,previous})}];
     });
-    $('#forward-legend').innerHTML=Object.entries(PositionExplain.MOVES).map(([kind,{label}])=>{
+    $('#forward-legend').innerHTML=`<span><i class="line-key" style="background:${color}"></i>${esc(strategy.name)}</span>`+(qqq.length>1?`<span><i class="line-key" style="background:${qqqColor}"></i>持有 QQQ</span>`:'')+Object.entries(PositionExplain.MOVES).map(([kind,{label}])=>{
       const count=moves.filter(m=>m?.kind===kind).length;
       return kind==='swap'&&!count?'':`<span>${PositionExplain.moveIcon(kind)}${kind==='swap'?'换标的／多空反转':label} ${count} 次</span>`;
     }).join('')+'<span class="forward-legend-note">下方柱子：调仓日用对应颜色，未调仓日为浅绿色</span>';
@@ -171,5 +176,6 @@
   });
   $('#forward-refresh').addEventListener('click',refresh);
   document.addEventListener('exeter-refresh',refresh);
+  document.addEventListener('qqq-history',draw);
   refresh();setInterval(()=>{if(!document.hidden)refresh();},300000);
 })();

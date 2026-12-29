@@ -62,6 +62,7 @@
 .forward-trade{cursor:help}
 .move-icon{width:15px;height:15px;vertical-align:-3px;margin-right:4px}
 .forward-legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--text);margin:14px 0 4px}
+.forward-legend .line-key{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .forward-legend-note{color:var(--muted)}
 .forward-move{white-space:nowrap}
 .forward-trade-note{color:#5f6f66}
